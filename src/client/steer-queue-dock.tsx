@@ -809,7 +809,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                         {/* Planned insertion tier: freezing pauses consumption,
                             it must not lock the tier planning of each row. */}
                         <span className={css.plan} role="group" aria-label={t('steer.later.aria')}>
-                          <Tooltip label={t('steer.now')} side="bottom" delayMs={500}>
+                          <Tooltip label={t('steer.now')} side="bottom" delayMs={500} portal>
                             <button
                               type="button"
                               className={`${css.tier} ${css.tierNow}`}
@@ -820,7 +820,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                               <span className={css.dot} aria-hidden />
                             </button>
                           </Tooltip>
-                          <Tooltip label={t('steer.next')} side="bottom" delayMs={500}>
+                          <Tooltip label={t('steer.next')} side="bottom" delayMs={500} portal>
                             <button
                               type="button"
                               className={`${css.tier} ${css.tierNext}`}
@@ -831,7 +831,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                               <span className={css.dot} aria-hidden />
                             </button>
                           </Tooltip>
-                          <Tooltip label={t('steer.later')} side="bottom" delayMs={500}>
+                          <Tooltip label={t('steer.later')} side="bottom" delayMs={500} portal>
                             <button
                               type="button"
                               className={`${css.tier} ${css.tierLater}`}
