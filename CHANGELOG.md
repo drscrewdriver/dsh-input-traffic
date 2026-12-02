@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.7.24 (2026-12-02)
+
+### 修复：悬停队列行红/黄/绿指示灯时会话界面闪烁（issue #10）
+
+报告环境：dsh-input-traffic 0.7.22 + DSH 0.2.2-rc.5（desktop）。
+
+**根因不是报告者猜的 `pointer-events`**。宿主 `Tooltip.module.css` 的 `.bubble` 早就写了
+`pointer-events: none`（仅 `[data-pinned]` 恢复 `auto`），气泡根本抢不走鼠标，所以
+「气泡盖住按钮 → mouseleave → 消失 → 再出现」这条循环在当前版本不成立；照建议加
+`pointer-events: none` 是一行空补丁。
+
+真因是 `Tooltip` 的 `portal` 默认 `false`：气泡作为 DOM 子节点留在队列行内，而它靠
+`position: fixed` + JS 算出的**视口坐标**定位。宿主 composer 栈里
+`.uV2eYG_row{container-type:inline-size}`（容器查询会生成 `contain: layout`）与
+`.uV2eYG_primary{transform: translateY(-2px)}` 都会使祖先成为 fixed 后代的**包含块**，
+视口坐标被二次解释 → 气泡落点错误、每次 show/重算都在错误位置重排重绘 → 表现为界面闪烁。
+
+- 给三档指示灯的 6 个 `Tooltip` 显式传 `portal`（常规队列行 `steer.now/next/later` 与
+  冻结区行各 3 处），气泡改挂 `document.body`，走宿主 `createPortal` 通路 —— 与宿主自己
+  Toast / 侧栏按钮 Tooltip 的既定做法一致，不新增 DOM 层级、不改宿主依赖、不动 peer 范围。
+- 交互语义零变更：文案、`side="bottom"`、`delayMs={500}`、点击 `setTierAt`、`aria-pressed`、
+  `aria-label` 全部保持原样；气泡仍 `pointer-events: none`，`z-index` 由 100 变 1100
+  （宿主 `.bubble[data-portal]` 既定值）。
+
+真机复验（host-farm 0.2.2-rc.5 格，与报告者同宿主版本）：悬停三档各 5s 采样，气泡
+`parentIsBody=true` / `data-portal=true` / `z-index=1100`，坐标恒定不消失；落点回到锚点
+正下方 8px（修复前偏到 1412,802，锚点在 1178,628）；窄视口 500x800、深色、
+`prefers-reduced-motion` 三档回归均通过；点击切档 `aria-pressed` 仍正常翻转。
+
+> 勘误：0.7.23 的发布提交顺带带入了本修复的第一组（冻结区行）改动，但该版本正文与
+> CHANGELOG 均未提及；常规队列行（本 issue 的实际病灶）在 0.7.23 上仍未修复，由本版补齐。
+
 ## 0.7.20 (2026-11-26)
 
 **设置卡底栏 Star 快车道：★ 直接打开仓库页（不再只静默收起），隐藏独立成 ×。**

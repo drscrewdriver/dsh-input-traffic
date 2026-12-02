@@ -1029,7 +1029,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                         </button>
                       </Tooltip>
                       <span className={css.plan} role="group" aria-label={t('steer.later.aria')}>
-                        <Tooltip label={t('steer.now')} side="bottom" delayMs={500} disabled={planDisabled || interruptUnsupported}>
+                        <Tooltip label={t('steer.now')} side="bottom" delayMs={500} disabled={planDisabled || interruptUnsupported} portal>
                           <button
                             type="button"
                             className={`${css.tier} ${css.tierNow}`}
@@ -1041,7 +1041,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                             <span className={css.dot} aria-hidden />
                           </button>
                         </Tooltip>
-                        <Tooltip label={t('steer.next')} side="bottom" delayMs={500} disabled={planDisabled}>
+                        <Tooltip label={t('steer.next')} side="bottom" delayMs={500} disabled={planDisabled} portal>
                           <button
                             type="button"
                             className={`${css.tier} ${css.tierNext}`}
@@ -1053,7 +1053,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                             <span className={css.dot} aria-hidden />
                           </button>
                         </Tooltip>
-                        <Tooltip label={t('steer.later')} side="bottom" delayMs={500}>
+                        <Tooltip label={t('steer.later')} side="bottom" delayMs={500} portal>
                           <button
                             type="button"
                             className={`${css.tier} ${css.tierLater}`}
