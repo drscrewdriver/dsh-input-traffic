@@ -1,3 +1,7 @@
+<p align="center" dir="auto">
+  <a href="https://dshfind.com/zh/plugins/drscrewdriver/dsh-input-traffic?ref=badge" rel="nofollow"><img src="https://raw.githubusercontent.com/drscrewdriver/dsh-input-traffic/HEAD/assets/dshfind-card.svg" alt="dshfind - dsh-input-traffic" data-canonical-src="https://dshfind.com/api/badge/drscrewdriver/dsh-input-traffic" style="max-width: 100%;"></a>
+</p>
+
 <p align="center">
   <strong>给 DeepSeek Harness Web GUI 一个三档输入交通管制</strong>
 </p>
