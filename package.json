@@ -65,7 +65,9 @@
     "lint": "eslint src tests",
     "lint:fix": "eslint src tests --fix",
     "tdd": "vitest",
-    "verify": "npm run lint && npm run test && npm run build && node examples/verify-assembly.mjs"
+    "verify": "npm run lint && npm run test && npm run build && node examples/verify-assembly.mjs",
+    "check:version": "node scripts/star-version.mjs --check",
+    "prebuild": "node scripts/star-version.mjs"
   },
   "engines": {
     "node": ">=20",
