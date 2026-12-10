@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### 修复：设置钉值写入失败不再静默吞掉
+
+`apply()` 用 `void handle.set(field, value)` 钉住 `ui-conversation` 的 `busyEnter`。写入被宿主拒绝时（例如
+版本冲突或只读会话），`void` 把 Promise 连同错误一起丢掉：插件看着像钉住了，宿主还留着自己的值，用户直到
+回车行为不对才会发现。
+
+`registerSettingsFaces` 的两条臂（0.1.7+ 的 `configForms`、≤0.1.5 的 `settingsScope`）现在都把拒绝转给
+`deps.onError`，`index.ts` 接上 `console.warn` 记一条，与桥轨（`BridgeDocHandle` 的钉值失败）同一处置。
+不弹阻断对话框——钉值下次挂载会重试，提示只需要能被看到。
+
+新增 `tests/settings-pin-failure.client.spec.tsx`：两条臂各一例（断言 `onError` 收到原始错误、`onScope` 仍
+被调用——写入失败不该让卡失去数据面）、成功时保持安静、`onError` 缺省时不把失败变成未处理的 rejection；
+`client-apply` 增一例断言 `apply()` 层面确实浮到了 `console.warn`。去掉任一处 `.catch`，前两条断言立即失败。
 ## 0.7.24 (2026-12-02)
 
 ### 修复：悬停队列行红/黄/绿指示灯时会话界面闪烁（issue #10）

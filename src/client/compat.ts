@@ -41,6 +41,9 @@ export interface SettingsFacesDeps {
   /** Called once a settings face resolves; receives the scope handle (the
    * family tab card reads it). Never called on hosts with neither service. */
   onScope: (scope: SettingsDocHandle) => void
+  /** Called when the startup pin is rejected. Without it the write failure is
+   * swallowed by `void` and the pin silently never takes effect. */
+  onError?: (error: unknown) => void
 }
 
 /**
@@ -63,7 +66,7 @@ export function registerSettingsFaces(ctx: ClientContext, deps: SettingsFacesDep
     const forms = scope.configForms as { get(namespace: string): SettingsDocHandle } | undefined
     if (forms === undefined) return
     const handle = forms.get(deps.namespace)
-    void handle.set(deps.field, deps.value)
+    void handle.set(deps.field, deps.value).catch((error: unknown) => { deps.onError?.(error) })
     deps.onScope(handle)
   })
   // Old hosts (≤0.1.5): namespaced durable scope via bind().
@@ -73,7 +76,7 @@ export function registerSettingsFaces(ctx: ClientContext, deps: SettingsFacesDep
       | undefined
     if (settingsScope === undefined) return
     const handle = settingsScope.bind({ namespace: deps.namespace })
-    void handle.set(deps.field, deps.value)
+    void handle.set(deps.field, deps.value).catch((error: unknown) => { deps.onError?.(error) })
     deps.onScope(handle)
   })
 }

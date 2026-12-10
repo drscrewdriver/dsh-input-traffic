@@ -13,7 +13,7 @@
  * hosts (`configForms`), pre-0.1.7 hosts (`settingsScope`), and hosts with
  * neither (the plugin must stay inert on that face, never throw).
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { apply, QUEUE_DOCK_ORDER } from '../src/client/index.ts'
 
@@ -150,6 +150,38 @@ describe('client apply()', () => {
     ])
     // The family tab still registers — against the bind() scope.
     expect(registrations.map(r => r.name)).toContain('dsh-family.tab')
+  })
+
+  it('surfaces a rejected busyEnter pin instead of dropping it', async () => {
+    // apply() 的钉值是 fire-and-forget（`void handle.set`）：写入被宿主拒绝时
+    // 以前什么都不会发生——插件看起来钉住了，宿主还留着自己的值。现在失败经
+    // compat 的 onError 浮到 apply 的 console.warn（桥轨早就这么做）。
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const boom = new Error('settings revision conflict')
+    // 同一套 ctx，只把 configForms 句柄换成「写入必拒」的那份。
+    const rejecting = makeCtx('configForms')
+    const face = rejecting.ctx as unknown as {
+      inject: (names: string[], cb: (scope: Record<string, unknown>) => void) => void
+    }
+    const resolveInject = face.inject
+    face.inject = (names, cb) => resolveInject(names, (scope) => {
+      cb({
+        ...scope,
+        configForms: {
+          get: () => ({
+            set: () => Promise.reject(boom),
+            getSnapshot: () => ({ status: 'ready', value: { busyEnter: 'queue' }, writable: true }),
+            subscribe: () => () => {},
+          }),
+        },
+      })
+    })
+    apply(rejecting.ctx)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(warn).toHaveBeenCalled()
+    expect(warn.mock.calls[0]?.[0]).toContain('busyEnter pin failed')
+    expect(warn.mock.calls[0]?.[1]).toBe(boom)
+    warn.mockRestore()
   })
 
   it('family tab registers unconditionally; scope falls back to the bridge when neither service exists', () => {

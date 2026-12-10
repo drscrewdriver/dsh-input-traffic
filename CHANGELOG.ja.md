@@ -7,6 +7,24 @@
 - [한국어 changelog](./CHANGELOG.ko.md)
 - [Português changelog](./CHANGELOG.pt.md)
 
+## Unreleased
+
+### 修正: 設定の固定値の書き込み失敗を握り潰さないようにした
+
+`apply()` は `void handle.set(field, value)` で `ui-conversation` の `busyEnter` を固定していました。書き込みが
+ホストに拒否されても（バージョン競合や読み取り専用セッションなど）、`void` が Promise ごとエラーを捨ててしまい、
+プラグインは固定できたように見える一方でホストは自前の値を保持し続けます。ユーザーが Enter の挙動の違いに
+気づくまで分かりません。
+
+`registerSettingsFaces` の二つの腕（0.1.7+ の `configForms`、≤0.1.5 の `settingsScope`）はどちらも拒否を
+`deps.onError` へ渡すようにし、`index.ts` が `console.warn` で一件記録します。ブリッジ経路
+（`BridgeDocHandle` の固定失敗）と同じ扱いです。ブロックするダイアログは出しません。固定は次回マウントで
+再試行されるので、通知は見えれば十分です。
+
+`tests/settings-pin-failure.client.spec.tsx` を追加：二つの腕それぞれ一例（`onError` が元のエラーを受け取ること、
+`onScope` が依然呼ばれること——書き込み失敗でカードがデータ面を失ってはいけない）、成功時は沈黙、`onError`
+未指定でも失敗が未処理の rejection にならないこと。`client-apply` には `apply()` の層で `console.warn` まで
+届くことを確かめる一例を追加しました。どちらかの `.catch` を外すと、最初の二つのアサーションは即座に失敗します。
 ## 0.5.5 — 2026-09-30
 
 ### 修正: キュー行を inbox プロジェクションから読むよう修正（実機 0.1.7-rc.2 で検証）

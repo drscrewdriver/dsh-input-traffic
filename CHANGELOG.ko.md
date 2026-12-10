@@ -7,6 +7,24 @@
 - [한국어 changelog](./CHANGELOG.ko.md)
 - [Português changelog](./CHANGELOG.pt.md)
 
+## Unreleased
+
+### 수정: 설정 고정값 쓰기 실패를 조용히 삼키지 않도록 수정
+
+`apply()`는 `void handle.set(field, value)`로 `ui-conversation`의 `busyEnter`를 고정했습니다. 쓰기가 호스트에
+거부되어도(버전 충돌이나 읽기 전용 세션 등) `void`가 Promise와 함께 오류를 버려, 플러그인은 고정된 것처럼
+보이지만 호스트는 자체 값을 그대로 유지합니다. 사용자가 Enter 동작이 다르다는 걸 알아차릴 때까지 드러나지
+않습니다.
+
+`registerSettingsFaces`의 두 갈래(0.1.7+의 `configForms`, ≤0.1.5의 `settingsScope`)가 이제 거부를
+`deps.onError`로 넘기고, `index.ts`가 `console.warn`으로 한 줄 기록합니다. 브리지 경로(`BridgeDocHandle`의
+고정 실패)와 같은 처리입니다. 차단 대화상자는 띄우지 않습니다. 고정은 다음 마운트에서 재시도되므로 알림은
+보이기만 하면 충분합니다.
+
+`tests/settings-pin-failure.client.spec.tsx`를 추가했습니다: 두 갈래 각각 한 예(`onError`가 원래 오류를 받는지,
+`onScope`가 여전히 호출되는지—쓰기 실패로 카드가 데이터면을 잃으면 안 됨), 성공 시 침묵, `onError`가 없어도
+실패가 처리되지 않은 rejection이 되지 않는지. `client-apply`에는 `apply()` 층에서 `console.warn`까지 도달하는지
+확인하는 예를 추가했습니다. 어느 쪽 `.catch`든 제거하면 처음 두 단언이 즉시 실패합니다.
 ## 0.5.5 — 2026-09-30
 
 ### 修正: キュー行を inbox プロジェクションから読むよう修正（実機 0.1.7-rc.2 で検証）
