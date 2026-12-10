@@ -7,6 +7,26 @@
 - [한국어 changelog](./CHANGELOG.ko.md)
 - [Português changelog](./CHANGELOG.pt.md)
 
+## Unreleased
+
+### 修正: クライアント成果物にビルドマシンの絶対パスが混入しないようにした
+
+`tsdown.config.ts` は CSS Modules のインライン仮想 ID を**絶対パス**で組み立てていました
+（`\0dsh-css:E:\…\src\client\x.module.css.mjs`）。この ID は `lib/client.js` の `//#region` コメントと
+sourcemap にそのまま書き出されるため、公開される成果物がビルドマシンのディレクトリ構成を抱えたままになります。
+同じソースでも、別のマシンでビルドすれば別のファイルになるということです。さらに lightningcss はこの
+ファイル名から CSS Modules の `[hash]` を導出するため、生成されるクラス名もリポジトリの場所に依存していました。
+
+リポジトリ相対のパス（`dsh-css:src/client/x.module.css.mjs`）に変更し、`load` で `REPOSITORY_ROOT` と
+結合して実ファイルを解決、`transform` の `filename` にも相対表記を渡します。ハッシュはリポジトリ内の位置だけで
+決まり、チェックアウト先に依存しません。
+
+本リポジトリでは `lib/` もバージョン管理下にあり、成果物そのものが契約です。そこで
+`tests/bundle-portability.client.spec.tsx` を追加し、`lib/client.js` を直接読んで、Windows のドライブ文字や
+POSIX のホームディレクトリ形式の絶対パスを含まないこと、現在のチェックアウト先を含まないこと、インライン化
+された CSS モジュール ID がすべて `src/` で始まることを検証します。`tsdown.config.ts` を絶対パスに戻して
+再実行すると、この 2 つのアサーションはただちに失敗します。
+
 ## 0.5.5 — 2026-09-30
 
 ### 修正: キュー行を inbox プロジェクションから読むよう修正（実機 0.1.7-rc.2 で検証）

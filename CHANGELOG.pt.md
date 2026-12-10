@@ -7,6 +7,26 @@ Registradas aqui todas as mudanças importantes e correções de bugs. As versõ
 - [Changelog em coreano](./CHANGELOG.ko.md)
 - [Changelog em português](./CHANGELOG.pt.md)
 
+## Não lançado
+
+### Correção: o artefato do cliente não carrega mais o caminho absoluto da máquina de build
+
+O `tsdown.config.ts` montava o id virtual dos CSS Modules como **caminho absoluto**
+(`\0dsh-css:E:\…\src\client\x.module.css.mjs`). Esse id é gravado literalmente nos comentários `//#region` de
+`lib/client.js` e no sourcemap, então todo artefato publicado levava junto o layout de diretórios da máquina que
+compilou — mesmo código-fonte, arquivo diferente a cada checkout. Pior: o lightningcss deriva o `[hash]` dos CSS
+Modules desse nome de arquivo, então os nomes de classe gerados também dependiam de onde o repositório está.
+
+Agora o caminho é relativo ao repositório (`dsh-css:src/client/x.module.css.mjs`), e o `load` o recompõe com
+`REPOSITORY_ROOT` para resolver o arquivo real; o `filename` do `transform` também recebe a grafia relativa. O hash
+passa a depender só da posição dentro do repositório.
+
+Como `lib/` é versionado neste repositório e o artefato é o contrato, foi adicionado
+`tests/bundle-portability.client.spec.tsx`, que lê `lib/client.js` diretamente e afirma: nenhum caminho absoluto no
+formato de letra de unidade do Windows ou de diretório pessoal POSIX, nenhuma ocorrência do diretório de checkout
+atual, e todo id de CSS Module embutido começando com `src/`. Revertendo o `tsdown.config.ts` para caminho absoluto
+e rodando de novo, as duas asserções falham imediatamente.
+
 ## 0.7.16 (2026-11-18)
 
 Dos três defeitos secundários da issue #5, dois se confirmam no código-fonte e foram corrigidos; o terceiro (estado preso sem porta de recuperação) é uma quebra na cadeia de despacho do host e não foi tocado nesta rodada — veja a explicação abaixo.
