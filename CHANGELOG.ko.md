@@ -7,6 +7,43 @@
 - [한국어 changelog](./CHANGELOG.ko.md)
 - [Português changelog](./CHANGELOG.pt.md)
 
+## Unreleased
+
+### 수정: 큐 변경을 복구 가능한 트랜잭션으로 전환, 끼어들기 복원이 다음 턴으로 격하되지 않도록 수정 (PR #11 반영)
+
+외부 기여자 `xiaobaifly7`의 PR #11(`fix/recoverable-queue-transactions`)은 "먼저 삭제 후 전송"을
+복구 가능한 트랜잭션으로 바꿉니다. 전체 반영은 불가(무관한 변경 혼입)하여 네 조각으로 나눠 각각 검증한 뒤
+반영했고, 두 조각은 거부했습니다.
+
+**반영 — 트랜잭션 코어.** `src/client/queue-transactions.ts` 신설.
+
+- 삭제 요청을 보내기 **전에** 본문과 원래 queue id를 freeze store에 기록합니다(`queueId` + `removalPending`).
+- 전송이 확인된 경우에만 커밋하며(`pending.shift()`), 실패한 항목은 보존하고 `QUEUE_RESUME_PRESERVED`.
+- `queue-item-not-found`는 "에이전트가 이미 인수"로 판정하여 재전송하지 않습니다(중복 방지).
+- 삭제 응답이 유실되면 추측하지 않고 `src/client/queue-reconciliation.ts`로 호스트에 확인합니다
+  (`session.state()` 우선, 없으면 `session.events()`를 역순으로 훑어 `agent/inbox/spliced`의
+  `start/removedCount/inserted`로 위치 보정). 확인 불가 시 복제본을 보존하고 재전송을 차단합니다
+  (`QUEUE_REMOVAL_UNCONFIRMED`).
+- 동일 세션 동시 실행 금지(`QUEUE_TRANSACTION_BUSY`). 첨부 행/중복 id는 삭제 전에 거부.
+- 복구 복제본 영속화는 `initRecoveryPersistence()`로 옮겨 `apply()`에서 한 번만 호출합니다.
+
+**반영 — 동결/복원 연결.** 동결 버튼과 dock의 resend / rebuild / clear / reorder를 코어 경유로 변경.
+트랜잭션 중에는 동결 목록의 move/tier/edit/remove를 `isQueueTransactionActive`로 차단합니다.
+
+**반영 — steer 의미 복원.** `src/client/rc2-session-port.ts` 신설. safe_point(노랑) 복원은
+`binding(id).session.prompt([...], 'steer')`를 사용합니다. `conversation.send`는 **다음 턴** 대기열이라
+"다음 단계에 삽입" 의도가 조용히 사라졌습니다.
+
+**거부 — 공식 dock 숨김 CSS 삭제.** PR은 `HIDE_OFFICIAL_QUEUE_CSS`를 통째로 지우고
+`tests/hide-official-dock.client.spec.tsx`를 4개 단언에서 1개로 바꿨습니다. issue #5의 2차 결함 3에
+대한 역행이므로 본 버전은 그대로 유지합니다.
+
+**거부 — tsdown CSS 가상 경로 변경.** 빌드 산출물에 빌드 머신 경로가 남는 문제를 고치는 변경으로,
+큐와 무관하므로 별도 PR로 분리합니다. `compat.ts`의 `onError` / `window.alert`도 마찬가지입니다.
+
+검증: `npm run lint` 0건, `npm test` 12개 스위트 147개 전부 통과(기준 108개, +39개),
+`npm run build` 성공, `node examples/verify-assembly.mjs` 12/12 통과.
+
 ## 0.5.5 — 2026-09-30
 
 ### 修正: キュー行を inbox プロジェクションから読むよう修正（実機 0.1.7-rc.2 で検証）

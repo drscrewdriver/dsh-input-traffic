@@ -106,6 +106,49 @@ Correções de duas issues externas (feidky); sem mudança na face de compatibil
 - 0.7.1: registro de `dsh-family.tab` promovido ao topo + referência viva `scopeRef` (correção da ausência dos cartões de seção de família em ≤0.1.5).
 - 0.7.2: a callback da cintura de configurações passou a ler os serviços por nome a partir do objeto de escopo, conforme o contrato cordis (chamada de serviço solta = TypeError a cada geração e fibra morta em silêncio; o valor fixado de busyEnter nunca havia entrado em vigor por essa razão).
 
+## Unreleased
+
+### Correção: mutações da fila viram transações recuperáveis; a retomada do interject não cai mais para o próximo turno (absorve o PR #11)
+
+O PR #11 de `xiaobaifly7` (`fix/recoverable-queue-transactions`) transforma o "remover e depois enviar"
+em transações recuperáveis. A absorção integral não era viável (misturava mudanças alheias ao tema), então o
+trabalho foi dividido em quatro fatias verificadas separadamente; duas foram recusadas.
+
+**Absorvido — núcleo transacional.** Novo `src/client/queue-transactions.ts`.
+
+- O texto e o id ORIGINAL da fila chegam ao freeze store **antes** do pedido de remoção
+  (`queueId` + `removalPending`), então nada se perde se a remoção falhar no meio.
+- Só um envio confirmado confirma a entrada (`pending.shift()`); o que falha permanece e emite
+  `QUEUE_RESUME_PRESERVED`, e a próxima retomada recomeça do primeiro item não confirmado.
+- `queue-item-not-found` significa que o agente já assumiu a linha: nunca é reenviada.
+- Um recibo de remoção perdido não é adivinhado: `src/client/queue-reconciliation.ts` consulta o host
+  (`session.state()` primeiro; senão varre `session.events()` de trás para frente ajustando índices com
+  `agent/inbox/spliced`). Sem prova, a cópia é mantida e o reenvio é bloqueado
+  (`QUEUE_REMOVAL_UNCONFIRMED`).
+- Uma transação por sessão (`QUEUE_TRANSACTION_BUSY`); linhas não textuais e ids duplicados são recusados
+  antes de qualquer remoção.
+- A persistência das cópias passa a ser `initRecoveryPersistence()`, chamada uma vez em `apply()` em vez
+  de efeito colateral no carregamento do módulo.
+
+**Absorvido — ligação congelar/retomar.** O botão de congelar e as ações resend / rebuild / clear / reorder
+do dock passam pelo núcleo; durante uma transação, move/tier/edit/remove da lista congelada são bloqueados
+por `isQueueTransactionActive`.
+
+**Absorvido — semântica de steer.** Novo `src/client/rc2-session-port.ts`: a retomada de uma entrada
+safe_point (amarela) usa `binding(id).session.prompt([...], 'steer')` em vez de `conversation.send`, que
+enfileira para o PRÓXIMO TURNO e descartava silenciosamente a intenção de "inserir no próximo passo".
+
+**Recusado — remoção do CSS que oculta o dock oficial.** O PR apagou todo o `HIDE_OFFICIAL_QUEUE_CSS` e
+substituiu as 4 asserções de `tests/hide-official-dock.client.spec.tsx` por uma só. Isso reverte a correção
+do defeito secundário 3 do issue #5; esta versão mantém o bloco e as 4 asserções intactos.
+
+**Recusado — mudança de caminho virtual de CSS no tsdown.** Corrige "artefato de build com caminho da
+máquina de build", sem relação com a fila: PR separado. O `onError` de `compat.ts` e o `window.alert`
+seguem o mesmo caminho.
+
+Verificação: `npm run lint` sem problemas; `npm test` 12 suítes / 147 testes verdes (base 108, +39);
+`npm run build` ok; `node examples/verify-assembly.mjs` 12/12.
+
 ## 0.5.5 — 2026-09-30
 
 ### Correção: linhas da fila passaram a ler da projeção do inbox (correção de renderização em host real, medido em 0.1.7-rc.2)
