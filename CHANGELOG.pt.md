@@ -7,6 +7,22 @@ Registradas aqui todas as mudanças importantes e correções de bugs. As versõ
 - [Changelog em coreano](./CHANGELOG.ko.md)
 - [Changelog em português](./CHANGELOG.pt.md)
 
+## Não lançado
+
+### Correção: falha ao gravar o valor fixo de configuração não é mais engolida
+
+O `apply()` fixava o `busyEnter` de `ui-conversation` com `void handle.set(field, value)`. Quando o host rejeita a
+gravação (conflito de revisão, sessão somente leitura), o `void` descarta a Promise junto com o erro: o plugin parece
+fixado enquanto o host mantém o próprio valor, e o usuário só descobre quando o comportamento do Enter está errado.
+
+As duas variantes de `registerSettingsFaces` (`configForms` em 0.1.7+ e `settingsScope` em ≤0.1.5) agora encaminham a
+rejeição para `deps.onError`, e o `index.ts` registra um `console.warn` — mesmo tratamento já dado ao caminho da ponte
+(`BridgeDocHandle`). Sem diálogo bloqueante: a fixação é retentada no próximo mount, o aviso só precisa ser visto.
+
+Novo `tests/settings-pin-failure.client.spec.tsx`: um caso por variante (o `onError` recebe o erro original e o
+`onScope` continua sendo chamado — uma gravação recusada não pode cegar o cartão), silêncio quando a gravação funciona, e
+nenhuma rejeição não tratada quando `onError` está ausente; `client-apply` ganhou um caso verificando que o `apply()`
+realmente chega ao `console.warn`. Removendo qualquer um dos `.catch`, as duas primeiras asserções falham.
 ## 0.7.16 (2026-11-18)
 
 Dos três defeitos secundários da issue #5, dois se confirmam no código-fonte e foram corrigidos; o terceiro (estado preso sem porta de recuperação) é uma quebra na cadeia de despacho do host e não foi tocado nesta rodada — veja a explicação abaixo.
