@@ -21,6 +21,11 @@ export type FrozenTier = 'queue' | 'safe_point' | 'force'
 export interface FrozenEntry {
   text: string
   tier: FrozenTier
+  /** The queue id this message was detached from. Present while the removal
+   *  receipt is ambiguous, so the host can be asked what became of it. */
+  queueId?: string
+  /** Set between "removal requested" and "host confirmed removed". */
+  removalPending?: true
 }
 
 export interface FreezeState {

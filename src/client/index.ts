@@ -43,6 +43,9 @@ import type { SteerQueueDockInjected } from './steer-queue-dock.tsx'
 import { FreezeButton } from './freeze-button.tsx'
 import { InputTrafficFamilyCard } from './family-card.tsx'
 import { HideEnterRow } from './hide-enter-row.tsx'
+import { readHostQueueRow, type QueueReadRemote } from './queue-reconciliation.ts'
+import { initRecoveryPersistence, recoveriesForMount } from './queue-transactions.ts'
+import { sendAtSafePoint, type Rc2SessionRegistry } from './rc2-session-port.ts'
 import { BridgeDocHandle } from './bridge-scope.ts'
 import { draftWriter, registerSettingsFaces, type SettingsDocHandle } from './compat.ts'
 import { claimFamilyHostIfOrphaned, type FamilyHostSlots } from './family-host.ts'
@@ -75,12 +78,22 @@ export const QUEUE_DOCK_ORDER = 1000
  * @param actx - agent-scoped context of the owning session.
  * @param text - message text to deliver.
  */
-function steerPrompt(actx: ClientContext, text: string): Promise<void> {
-  // steer-mode prompt 面在本版（main@0.2.8）契约中未声明；resume 落到 conversation.send
-  // （排队到下一轮）交付 safe_point 文本，与 feature 分支语义对齐但取当前可用 API。
-  const conversation = actx.get('conversation')
-  if (conversation === undefined) return Promise.reject(new Error('steer resume: conversation service unavailable'))
-  return conversation.send(text)
+function steerPrompt(ctx: ClientContext, actx: ClientContext, text: string): Promise<void> {
+  // The session face owns steer-mode admission; `conversation.send` would queue
+  // the text for the NEXT TURN and silently drop the yellow tier's intent.
+  return sendAtSafePoint(actx, ctx.sessions as unknown as Rc2SessionRegistry, text)
+}
+
+/**
+ * Read one queue row's fate from the host for an ambiguous removal.
+ * @param ctx - client root context (carries the remote session face).
+ * @param sessionId - owning session id.
+ * @param itemId - the original queue id.
+ */
+function queueRowReader(ctx: ClientContext) {
+  const remote = (ctx as unknown as { remote?: QueueReadRemote }).remote
+  if (remote === undefined) return undefined
+  return (sessionId: string) => (itemId: string) => readHostQueueRow(remote, sessionId, itemId)
 }
 
 /**
@@ -98,6 +111,9 @@ export const inject = ['slots', 'locale', 'sessions', 'conversation']
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
+  // Bind the recovery-copy persistence ONCE, here — not at module load, so a
+  // re-mounted bundle cannot subscribe twice and double-write the store.
+  initRecoveryPersistence()
   ctx.effect(() => ctx.locale.register(NS, dictionaries), 'dsh-input-traffic: dictionaries')
   // Family-tab label translator, captured EAGERLY: the family holder evaluates
   // `label()` during its own render; a lazy ctx.locale access inside the thunk
@@ -169,6 +185,14 @@ export function apply(ctx: ClientContext): void {
     ),
     'dsh-input-traffic: family host backstop',
   )
+  // A restored recovery copy (sessionStorage) means the previous mount was
+  // frozen when it went away: re-raise the composer block so Enter cannot leak
+  // into a conversation whose queue is detached.
+  const readQueueRowFor = queueRowReader(ctx)
+  for (const id of recoveriesForMount()) {
+    ctx.sessions.scope(id as SessionId)?.get('conversation')?.blocks
+      .set(id as SessionId, { reason: 'steer.frozenInput' })
+  }
   registerSettingsFaces(ctx, {
     namespace: CONVERSATION_SETTINGS_NAMESPACE,
     field: BUSY_ENTER_FIELD,
@@ -193,12 +217,19 @@ export function apply(ctx: ClientContext): void {
       if (actx === undefined) throw new Error(`steer dock: session "${sessionId}" resolved no scope`)
       const conversation = actx.get('conversation')
       if (conversation === undefined) throw new Error('steer dock: conversation service unavailable')
+      const readRow = readQueueRowFor?.(String(sessionId))
       return {
+        readQueueRow: readRow,
         updateQueue: (itemId, action) => conversation.updateQueue(itemId as never, action),
         cancel: () => conversation.cancel(),
         send: (text) => conversation.send(text),
         setDraft: draftWriter(conversation, actx),
         notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
+        // The dock raises the block itself only while a transaction detaches
+        // rows; the freeze control owns the user-visible freeze state.
+        setComposerBlock: (reason) => {
+          conversation.blocks.set(sessionId, reason === undefined ? undefined : { reason })
+        },
       }
     },
   }, SteerQueueDock))
@@ -214,12 +245,14 @@ export function apply(ctx: ClientContext): void {
       if (actx === undefined) throw new Error(`steer freeze: session "${sessionId}" resolved no scope`)
       const conversation = actx.get('conversation')
       if (conversation === undefined) throw new Error('steer freeze: conversation service unavailable')
+      const readRow = readQueueRowFor?.(String(sessionId))
       return {
+        readQueueRow: readRow,
         updateQueue: (itemId, action) => conversation.updateQueue(itemId as never, action),
         cancel: () => conversation.cancel(),
         send: (text) => conversation.send(text),
-        // safe_point 恢复经 conversation.send 排队到下一轮（本版契约无 steer prompt 面）。
-        sendSteer: (text) => steerPrompt(actx, text),
+        // safe_point resume re-enters through the session face's steer mode.
+        sendSteer: (text) => steerPrompt(ctx, actx, text),
         sessionId: String(sessionId),
         setDraft: draftWriter(conversation, actx),
         notify: (level, text) => { conversation.input.for(actx).notify(level, text) },

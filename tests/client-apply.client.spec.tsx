@@ -13,7 +13,7 @@
  * hosts (`configForms`), pre-0.1.7 hosts (`settingsScope`), and hosts with
  * neither (the plugin must stay inert on that face, never throw).
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { apply, QUEUE_DOCK_ORDER } from '../src/client/index.ts'
 
@@ -174,5 +174,61 @@ describe('client apply()', () => {
       'conversation.input.right',
       'settings.general.item',
     ])
+  })
+})
+
+/**
+ * Both injected faces carry the recoverable-queue verbs: the host read used to
+ * settle an ambiguous removal, and a steer path that reaches the session face
+ * instead of falling back to `conversation.send` (which would queue the text
+ * for the NEXT TURN and silently lose the yellow tier's intent).
+ */
+describe('injected queue faces', () => {
+  /** A ctx whose session scope resolves a conversation + a remote session face. */
+  function makeSessionCtx() {
+    const prompt = vi.fn().mockResolvedValue({ ok: true })
+    const send = vi.fn().mockResolvedValue(undefined)
+    // The host still lists the row: the face must report `queued`, never guess.
+    const state = vi.fn().mockResolvedValue({ ok: true, value: { cursor: 7, queue: [{ id: 'row-1' }] } })
+    const events = vi.fn().mockResolvedValue({ ok: true, value: { records: [], hasMore: false } })
+    const base = makeCtx()
+    const ctx = base.ctx as unknown as Record<string, unknown>
+    ctx.remote = { session: { state, events } }
+    ctx.sessions = {
+      scope: () => ({ get: (name: string) => name === 'conversation' ? {
+        updateQueue: async () => undefined,
+        cancel: async () => undefined,
+        send,
+        blocks: { set: () => undefined },
+        input: { for: () => ({ notify: () => undefined }) },
+      } : undefined }),
+      scopeOf: () => 's1',
+      binding: () => ({ session: { prompt } }),
+    }
+    apply(base.ctx)
+    return { ...base, prompt, send, state }
+  }
+
+  it('exposes readQueueRow on both faces, backed by the remote session read', async () => {
+    const { registrations, state } = makeSessionCtx()
+    for (const name of ['conversation.input.dock', 'conversation.input.right']) {
+      const entry = registrations.find(r => r.name === name) as unknown as {
+        inject?: (sessionId: string) => { readQueueRow?: (id: string) => Promise<string> }
+      }
+      const face = entry.inject?.('s1')
+      expect(face?.readQueueRow, name).toBeTypeOf('function')
+      await expect(face!.readQueueRow!('row-1')).resolves.toBe('queued')
+      expect(state).toHaveBeenCalledWith({ sessionId: 's1' })
+    }
+  })
+
+  it('steers a resumed safe_point entry through the session prompt, not conversation.send', async () => {
+    const { registrations, prompt, send } = makeSessionCtx()
+    const entry = registrations.find(r => r.name === 'conversation.input.right') as unknown as {
+      inject?: (sessionId: string) => { sendSteer?: (text: string) => Promise<void> }
+    }
+    await entry.inject?.('s1').sendSteer?.('插话')
+    expect(prompt).toHaveBeenCalledWith([{ type: 'text', text: '插话' }], 'steer')
+    expect(send).not.toHaveBeenCalled()
   })
 })

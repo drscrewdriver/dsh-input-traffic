@@ -7,6 +7,44 @@
 - [한국어 changelog](./CHANGELOG.ko.md)
 - [Português changelog](./CHANGELOG.pt.md)
 
+## Unreleased
+
+### 修正: キューの変更を復元可能なトランザクションに変更し、割り込みの復元が次ターンへ降格しないようにした（PR #11 の取り込み）
+
+外部作者 `xiaobaifly7` の PR #11（`fix/recoverable-queue-transactions`）は「先に削除してから送信」を
+復元可能なトランザクションへ作り替えていました。丸ごとの取り込みは不可（本題と無関係な変更が混在）のため、
+四つの断片に分けて個別に検証してから取り込み、二つは却下しました。
+
+**採用 — トランザクション中核。** `src/client/queue-transactions.ts` を新設。
+
+- 削除要求を出す**前に**、本文と元の queue id を freeze store へ書き込みます（`queueId` + `removalPending`）。
+- 送信が確認できたときだけコミットし（`pending.shift()`）、失敗した分は保持して `QUEUE_RESUME_PRESERVED`。
+- `queue-item-not-found` は「エージェントが引き取り済み」と判定し、再送しません（重複になるため）。
+- 削除の応答が失われた場合は推測せず、`src/client/queue-reconciliation.ts` でホストに照会します
+  （`session.state()` 優先、無ければ `session.events()` を逆順に辿り `agent/inbox/spliced` の
+  `start/removedCount/inserted` で位置を補正）。確認できなければ複製を保持し再送を止めます
+  （`QUEUE_REMOVAL_UNCONFIRMED`）。
+- 同一セッションは同時実行不可（`QUEUE_TRANSACTION_BUSY`）。添付行・重複 id は削除前に拒否。
+- 復元コピーの永続化は `initRecoveryPersistence()` に移し、`apply()` で一度だけ呼びます
+  （モジュール読み込み時の副作用を廃止）。
+
+**採用 — 凍結/復元の接続。** 凍結ボタンと dock の resend / rebuild / clear / reorder を中核経由に変更。
+トランザクション中は凍結リストの move/tier/edit/remove を `isQueueTransactionActive` で遮断します。
+
+**採用 — steer セマンティクスの復元。** `src/client/rc2-session-port.ts` を新設し、safe_point（黄）の
+復元は `binding(id).session.prompt([...], 'steer')` を通します。`conversation.send` は**次ターン**への
+キューイングであり、黄の「次のステップへ挿入」という意図が黙って失われていました。
+
+**却下 — 公式 dock の非表示 CSS 削除。** PR は `HIDE_OFFICIAL_QUEUE_CSS` を丸ごと削除し、
+`tests/hide-official-dock.client.spec.tsx` を 4 アサーションから 1 つへ置き換えていました。これは
+issue #5 の二次不具合 3 への逆行です（本版ではそのまま保持）。
+
+**却下 — tsdown の CSS 仮想パス変更。** ビルド成果物にビルド機のパスが残る問題の修正であり、キューとは
+無関係のため別 PR とします。`compat.ts` の `onError` / `window.alert` も同様に別扱いです。
+
+検証: `npm run lint` 0 件、`npm test` 12 スイート 147 例すべて成功（基準 108 例、+39 例）、
+`npm run build` 成功、`node examples/verify-assembly.mjs` 12/12 通過。
+
 ## 0.5.5 — 2026-09-30
 
 ### 修正: キュー行を inbox プロジェクションから読むよう修正（実機 0.1.7-rc.2 で検証）

@@ -19,7 +19,8 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { freezeStore } from './freeze-store.ts'
-import type { FrozenTier } from './freeze-store.ts'
+import { freezeQueue, resumeQueue } from './queue-transactions.ts'
+import type { MutationPort } from './queue-transactions.ts'
 import { textOf, isHumanSteer, type SteerQueueDockInjected } from './steer-queue-dock.tsx'
 import { sessionGuardResume, sessionGuardStopNextTurn } from './session-guard-bridge.ts'
 import css from './freeze-button.module.css'
@@ -41,7 +42,7 @@ export type FreezeButtonProps =
  * Freeze/resume toggle for the peak-hour scenario.
  * @param props - slot props; the session snapshot drives the detach list.
  */
-export function FreezeButton({ useProjection, updateQueue, cancel, send, sendSteer, sessionId, setComposerBlock, notify, t }: FreezeButtonProps) {
+export function FreezeButton({ useProjection, updateQueue, readQueueRow, cancel, send, sendSteer, sessionId, setComposerBlock, notify, t }: FreezeButtonProps) {
   // The freeze store is keyed by session: read the owning session's snapshot.
   const sid = sessionId ?? ''
   const { frozen } = useSyncExternalStore(freezeStore.subscribe, () => freezeStore.getSnapshot(sid))
@@ -50,6 +51,24 @@ export function FreezeButton({ useProjection, updateQueue, cancel, send, sendSte
   // shared per-session slot, so lowering it unconditionally would fight other
   // raisers; we only clear what we raised.
   const raisedBlock = useRef(false)
+
+  // The composer block is raised by the transaction kernel while rows are
+  // detached; `raisedBlock` only records whether THIS control is the raiser, so
+  // lowering it never fights another raiser.
+  const port: MutationPort = {
+    updateQueue,
+    readQueueRow,
+    cancel,
+    send,
+    sendSteer,
+    blockReason: t('steer.frozenInput'),
+    setComposerBlock: (reason) => {
+      raisedBlock.current = reason !== undefined
+      setComposerBlock?.(reason)
+    },
+    stopNextTurn: () => sessionGuardStopNextTurn(sid),
+    resumeGuard: () => sessionGuardResume(sid),
+  }
 
   const freeze = async (): Promise<void> => {
     // Detach every pending input row — queued (next-turn) and already-steered
@@ -68,57 +87,24 @@ export function FreezeButton({ useProjection, updateQueue, cancel, send, sendSte
     // pre-projection queue ordering the resume path replays. Wire rows carry
     // no `.text`; derive it from the content blocks like the dock does.
     const rows = [...(inbox?.['next-turn'] ?? []), ...humanSteering].map(row => ({
-      ...row,
+      id: row.id,
       text: textOf(row.content) ?? row.text ?? null,
     }))
-    // Preserve plain-text copies; non-text rows cannot be re-sent and are
-    // released by the freeze (documented limitation).
-    const pending: { text: string; tier: FrozenTier }[] = rows.flatMap(row =>
-      typeof row.text === 'string' && row.text !== '' ? [{ text: row.text, tier: steeredIds.has(row.id) ? 'safe_point' : 'queue' }] : [],
-    )
-    // Raise the composer block: while frozen the composer is inert, so plain
-    // Enter can never leak a new message into the conversation (busyEnter
-    // only gates busy sessions; an idle/paused session would send directly).
-    raisedBlock.current = true
-    setComposerBlock?.(t('steer.frozenInput'))
-    // Flip the store BEFORE awaiting the detach round-trips: the button label,
-    // the banner and the dock's frozen list all read this store, and every
-    // `updateQueue` is a remote round-trip. Setting it after the awaits left the
-    // control looking unchanged for the whole detach — the "I clicked and
-    // nothing happened, so I clicked again" half of the double-click report in
-    // issue #5. The rows are preserved here first, so an early flip cannot lose
-    // the queue: the detach below only removes them from the live inbox.
-    freezeStore.set(sid, { frozen: true, pending })
-    // Detach every pending row: the running turn finishes naturally, then the
-    // driver finds no pending work and stops.
-    await Promise.all(rows.map(row =>
-      updateQueue(row.id, { kind: 'remove' }).catch(() => undefined),
-    ))
-    // 服务端：停掉 session 下一回合（fail-open，session-guard 未装则静默）。
-    if (sessionId !== undefined) void sessionGuardStopNextTurn(sessionId)
+    try {
+      await freezeQueue(sid, rows, steeredIds, port)
+    } catch {
+      // Non-text rows, a claimed row, or an unconfirmed removal: the kernel
+      // kept every copy it made, so nothing was lost — say so and stay frozen.
+      notify('error', t('steer.freezeFailed'))
+    }
   }
 
   const resume = async (): Promise<void> => {
-    const pending = freezeStore.getSnapshot(sid).pending
-    freezeStore.set(sid, { frozen: false, pending: [] })
-    setComposerBlock?.(undefined)
-    raisedBlock.current = false
     try {
-      // 先恢复服务端会话：被打断回合的自然下一步（deferredTools 续跑）先发生。
-      // 之后再重投队列 —— later 级条目经 send 进入 next-turn，排在自然 next turn
-      // 之后；safe_point/force 仍按各自语义插队。顺序倒置会让 later 抢在自然
-      // next turn 前被消费（idle 态 send 立即唤醒新回合）。
-      if (sessionId !== undefined) await sessionGuardResume(sessionId)
-      // Re-submit the preserved queue in FIFO order honoring each entry's
-      // planned insertion tier: force (red) interrupts the current run first,
-      // safe_point (yellow) steers into the next step, queue (green) flows
-      // through the wake-and-continue chain.
-      for (const entry of pending) {
-        if (entry.tier === 'force') await cancel()
-        if (entry.tier === 'safe_point' && sendSteer !== undefined) await sendSteer(entry.text)
-        else await send(entry.text)
-      }
+      await resumeQueue(sid, port)
     } catch {
+      // Whatever the host refused is still in the store: the next resume
+      // retries from the first unacknowledged entry.
       notify('error', t('steer.resumeFailed'))
     }
   }
@@ -133,11 +119,17 @@ export function FreezeButton({ useProjection, updateQueue, cancel, send, sendSte
    * here whenever the store reports unfrozen while we still hold the block.
    */
   useEffect(() => {
+    if (frozen && !raisedBlock.current) {
+      // Frozen without our block (a second mount, or a recovery restored from
+      // sessionStorage): raise it here so Enter cannot leak while detached.
+      raisedBlock.current = true
+      setComposerBlock?.(t('steer.frozenInput'))
+    }
     if (!frozen && raisedBlock.current) {
       raisedBlock.current = false
       setComposerBlock?.(undefined)
     }
-  }, [frozen, setComposerBlock])
+  }, [frozen, setComposerBlock, t])
 
   return (
     <button

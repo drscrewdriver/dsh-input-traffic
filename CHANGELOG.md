@@ -1,5 +1,49 @@
 # Changelog
 
+## Unreleased
+
+### 修复：队列变更改为可恢复事务，插话恢复不再降级成下一轮（吸收 PR #11）
+
+外部作者 `xiaobaifly7` 的 PR #11（`fix/recoverable-queue-transactions`）把「先删后发」改造成可恢复事务。
+整体吸收不可行（混入了与本议题无关的两处改动），因此拆成四片分别验证后吸收，两片拒收。
+
+**收 — 事务内核。** 新增 `src/client/queue-transactions.ts`：每一次队列变更都是独立准入，不再是
+「删掉再发」的裸序列。
+
+- 删除请求发出**之前**，文本与原 queue id 已写进 freeze store（`queueId` + `removalPending`），
+  所以摘队列中途崩溃/断网都留得下消息。
+- 只有发送被确认才提交（`pending.shift()`）；失败的保留并抛 `QUEUE_RESUME_PRESERVED`，
+  下次恢复从第一条未确认的条目重试。
+- `queue-item-not-found` 判为「已被 agent 认领」→ 绝不重放（重放就是重复消息）。
+- 删除回执丢失时**不猜**：新增 `src/client/queue-reconciliation.ts` 向宿主核对
+  （`session.state()` 优先，未列出则倒序翻 `session.events()`，用 `agent/inbox/spliced` 的
+  `start/removedCount/inserted` 做索引位移），核对不出来就保留副本并阻止重发
+  （`QUEUE_REMOVAL_UNCONFIRMED`）。
+- 同会话互斥（`QUEUE_TRANSACTION_BUSY`）；附件行/重复 id 在**任何**删除前拒绝
+  （`QUEUE_NON_TEXT_PRESERVED` / `QUEUE_DUPLICATE_ID`）。
+- 恢复副本的持久化改为 `initRecoveryPersistence()`，在 `apply()` 调用一次并带幂等守卫 ——
+  不再是模块顶层副作用（双挂载会各持一份、`freezeStore.set` 双写）。
+
+**收 — 冻结/恢复接入。** 冻结按钮与 dock 的 resend / rebuild / clear / reorder 全部改走事务内核；
+事务进行中冻结列表的 move/tier/edit/remove 被 `isQueueTransactionActive` 拦住，不再与内核抢同一份列表。
+
+**收 — steer 语义恢复。** 新增 `src/client/rc2-session-port.ts`：safe_point（黄色档）恢复走
+`binding(id).session.prompt([...], 'steer')`，不再落到 `conversation.send`（那是排到**下一轮**，
+黄色档的「下一步插入」语义会被静默吃掉）。准入失败抛 `STEER_ADMISSION_FAILED:<code>`，不静默降级。
+
+**拒 — 删除官方 dock 隐藏 CSS。** PR 把 `steer-queue-dock.tsx` 里整段 `HIDE_OFFICIAL_QUEUE_CSS`
+删掉，并把 `tests/hide-official-dock.client.spec.tsx` 从 4 个断言整体替换成 1 个（要求 style 标签
+不存在）。这是对 issue #5 次生缺陷 3 的**反向**修改：`[data-queue-dock]` 主规则一旦缺失，插件 dock
+崩溃回落时官方 dock 会重新冒出来，它的逐行「插话发送」与黄色档重复。本版原样保留该段与那 4 个断言。
+
+**拒 — tsdown CSS 虚拟路径改造。** `tsdown.config.ts` 的 `relativeToRoot` 改动修的是「构建产物带
+构建机路径」，与队列无关，单独出 PR。
+
+另：`compat.ts` 的 `onError` 与 `window.alert` 提示面同样另开，本版未取。
+
+验证：`npm run lint` 0 问题；`npm test` 12 套件 147 例全绿（基线 108 例，新增 39 例）；
+`npm run build` 成功；`node examples/verify-assembly.mjs` 12/12 通过。
+
 ## 0.7.24 (2026-12-02)
 
 ### 修复：悬停队列行红/黄/绿指示灯时会话界面闪烁（issue #10）

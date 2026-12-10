@@ -168,6 +168,33 @@ describe('FreezeButton', () => {
     expect(notify).not.toHaveBeenCalled()
   })
 
+  it('refuses an attachment row before removing any row and says so', async () => {
+    const rows = [
+      { id: 'text', messageId: 'text', placement: 'queued' as const, preview: 'keep', text: 'keep', content: [] },
+      { id: 'file', messageId: 'file', placement: 'queued' as const, preview: '[image]', text: null, content: [] },
+    ]
+    const { updateQueue, notify } = mount(snapshot(rows))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'steer.freeze' }))
+    })
+    // A non-text row cannot be re-sent, so NOTHING may be detached: the
+    // authoritative inbox stays intact and the failure is surfaced.
+    expect(updateQueue).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith('error', 'steer.freezeFailed')
+  })
+
+  it('retains the unsent suffix after a failed resume and says so', async () => {
+    freezeStore.set('s1', { frozen: true, pending: [{ text: 'one', tier: 'queue' }, { text: 'two', tier: 'queue' }] })
+    const { send, notify } = mount(snapshot([]))
+    send.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('offline'))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'steer.resume' }))
+    })
+    expect(notify).toHaveBeenCalledWith('error', 'steer.resumeFailed')
+    // The acknowledged send committed; the failed one is still preserved.
+    expect(freezeStore.getSnapshot('s1')).toEqual({ frozen: true, pending: [{ text: 'two', tier: 'queue' }] })
+  })
+
   it('freeze detaches already-steered (next-step) rows as a safe_point plan', async () => {
     const rows = [
       { id: 'm1', messageId: 'm1', placement: 'queued' as const, preview: 'a', text: 'a', content: [] },
