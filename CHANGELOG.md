@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### 修复：客户端产物不再夹带构建机的绝对路径
+
+`tsdown.config.ts` 把 CSS Modules 的内联虚拟 id 拼成**绝对路径**（`\0dsh-css:E:\…\src\client\x.module.css.mjs`）。
+这个 id 会被原样写进 `lib/client.js` 的 `//#region` 注释和 sourcemap，于是每一份发布产物都带着打包机器
+的目录布局——同一份源码，换台机器构建就是另一个文件。更要紧的是 lightningcss 用这个文件名派生 CSS Modules
+的 `[hash]`，所以生成的类名也随仓库所在位置变化。
+
+改为仓库相对路径（`dsh-css:src/client/x.module.css.mjs`），`load` 时再拼回 `REPOSITORY_ROOT` 解析真实文件，
+`transform` 的 `filename` 同样传相对拼写——哈希因此只取决于仓库内位置，与检出目录无关。
+
+`lib/` 在本仓是提交进版本库的，产物本身就是契约，所以新增 `tests/bundle-portability.client.spec.tsx`
+直接读 `lib/client.js` 断言：不含 Windows 盘符或 POSIX 家目录形式的绝对路径、不含当前检出目录、
+每个内联 CSS 模块 id 都以 `src/` 开头。把 `tsdown.config.ts` 改回绝对路径重跑该 spec，两条断言立即失败。
+
 ## 0.7.24 (2026-12-02)
 
 ### 修复：悬停队列行红/黄/绿指示灯时会话界面闪烁（issue #10）

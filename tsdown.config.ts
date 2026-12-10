@@ -110,15 +110,22 @@ const clientConfig: UserConfig = {
     resolveId(source: string, importer: string | undefined) {
       if (!source.endsWith('.module.css')) return null
       const raw = importer !== undefined ? sourceAssetPath(source, importer) : source
-      return CSS_VIRTUAL_PREFIX + canonicalPath(raw) + CSS_VIRTUAL_SUFFIX
+      // Repository-relative, never absolute: the virtual id is echoed into the
+      // bundle's `//#region` comments and into the sourcemap, so an absolute
+      // spelling would ship the build machine's directory layout inside a
+      // published artifact.
+      return CSS_VIRTUAL_PREFIX + relativeToRoot(canonicalPath(raw)) + CSS_VIRTUAL_SUFFIX
     },
     async load(virtualId: string) {
       if (!virtualId.startsWith(CSS_VIRTUAL_PREFIX)) return null
-      const fileId = virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length)
+      const fileId = resolvePath(REPOSITORY_ROOT, virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length))
       this.addWatchFile(fileId)
       const source = await readFile(fileId)
       const { code, exports: cssExports } = transform({
-        filename: fileId,
+        // Hash the repository-relative spelling: lightningcss derives the CSS
+        // module `[hash]` from this string, so an absolute filename would make
+        // every generated class depend on where the repo happens to live.
+        filename: relativeToRoot(fileId),
         code: source,
         cssModules: { pattern: '[hash]_[local]' },
         minify: true,

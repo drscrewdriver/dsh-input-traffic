@@ -7,6 +7,26 @@
 - [한국어 changelog](./CHANGELOG.ko.md)
 - [Português changelog](./CHANGELOG.pt.md)
 
+## Unreleased
+
+### 수정: 클라이언트 산출물에 빌드 머신의 절대 경로가 섞이지 않도록 수정
+
+`tsdown.config.ts`는 CSS Modules 인라인 가상 ID를 **절대 경로**로 만들었습니다
+(`\0dsh-css:E:\…\src\client\x.module.css.mjs`). 이 ID는 `lib/client.js`의 `//#region` 주석과 sourcemap에
+그대로 기록되므로, 배포되는 산출물이 빌드 머신의 디렉터리 구조를 그대로 담게 됩니다. 같은 소스라도 다른
+머신에서 빌드하면 다른 파일이 되는 셈입니다. 더욱이 lightningcss는 이 파일명에서 CSS Modules `[hash]`를
+도출하므로 생성되는 클래스 이름도 저장소 위치에 따라 달라졌습니다.
+
+저장소 상대 경로(`dsh-css:src/client/x.module.css.mjs`)로 바꾸고, `load`에서 `REPOSITORY_ROOT`와 결합해
+실제 파일을 해석하며, `transform`의 `filename`에도 상대 표기를 넘깁니다. 해시는 저장소 내 위치로만 결정되고
+체크아웃 경로와 무관해집니다.
+
+이 저장소는 `lib/`도 버전 관리 대상이라 산출물 자체가 계약입니다. 그래서
+`tests/bundle-portability.client.spec.tsx`를 추가해 `lib/client.js`를 직접 읽어, Windows 드라이브 문자나
+POSIX 홈 디렉터리 형태의 절대 경로가 없고, 현재 체크아웃 경로가 없으며, 인라인된 CSS 모듈 ID가 모두
+`src/`로 시작하는지 검증합니다. `tsdown.config.ts`를 절대 경로로 되돌리고 다시 실행하면 이 두 단언은
+즉시 실패합니다.
+
 ## 0.5.5 — 2026-09-30
 
 ### 修正: キュー行を inbox プロジェクションから読むよう修正（実機 0.1.7-rc.2 で検証）
