@@ -13,6 +13,7 @@ export type SteerQueueAction = {
 };
 /** Queue operations injected by the session-scoped registration. */
 export interface SteerQueueDockInjected {
+    readQueueRow?: (itemId: string) => Promise<'queued' | 'removed' | 'claimed'>;
     updateQueue: (itemId: string, action: SteerQueueAction) => Promise<void>;
     /** Cancel the current turn while preserving the pending queue. */
     cancel: () => Promise<void>;
@@ -126,5 +127,5 @@ export declare function isEchoedInChat(row: {
  * Queue strip with three-tier planning: one item renders directly; multiple
  * items default to a collapsible count header; an empty queue renders nothing.
  */
-export declare function SteerQueueDock({ sessionId, useSession, useProjection, input, updateQueue, cancel, send, setDraft, notify, t }: SteerQueueDockProps): import("react").JSX.Element | null;
+export declare function SteerQueueDock({ sessionId, useSession, useProjection, input, updateQueue, readQueueRow, cancel, send, setDraft, setComposerBlock, notify, t }: SteerQueueDockProps): import("react").JSX.Element | null;
 //# sourceMappingURL=steer-queue-dock.d.ts.map

@@ -584,7 +584,7 @@ export const pt: Record<keyof typeof zh, string> = {
 }
 
 /** Combined dictionary map covering all 10 languages. */
-export const dictionaries: Record<string, Record<string, string>> = { zh, en, ja, ko, fr, de, it, ru, es, pt }
+export const dictionaries = { zh, en, ja, ko, fr, de, it, ru, es, pt } satisfies Record<string, Record<string, string>>
 
 /** Dictionary key union. */
 export type SteerKey = keyof typeof zh

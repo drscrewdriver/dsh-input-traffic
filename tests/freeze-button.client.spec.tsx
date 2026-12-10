@@ -62,6 +62,26 @@ afterEach(() => {
 })
 
 describe('FreezeButton', () => {
+  it('refuses attachment queues before removing any row', async () => {
+    const rows = [
+      { id: 'text', placement: 'queued', content: [{ type: 'text', text: 'keep' }] },
+      { id: 'file', placement: 'queued', content: [{ type: 'text', text: 'caption' }, { type: 'image', data: 'attachment' }] },
+    ] as unknown as ConversationSnapshot['queue']
+    const { updateQueue, notify } = mount(snapshot(rows))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'steer.freeze' })) })
+    expect(updateQueue).not.toHaveBeenCalled()
+    expect(freezeStore.getSnapshot('s1').frozen).toBe(false)
+    expect(notify).toHaveBeenCalled()
+  })
+
+  it('retains the unsent suffix after a failed resume', async () => {
+    freezeStore.set('s1', { frozen: true, pending: [{ text: 'one', tier: 'queue' }, { text: 'two', tier: 'queue' }] })
+    const { send } = mount(snapshot([]))
+    send.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'steer.resume' })) })
+    expect(freezeStore.getSnapshot('s1')).toEqual({ frozen: true, pending: [{ text: 'two', tier: 'queue' }] })
+  })
+
   it('freezes with the 0.1.2 props shape: no owner share, session data via useSession', async () => {
     const rows = [
       { id: 'm1', messageId: 'm1', placement: 'queued' as const, preview: 'a', text: 'a', content: [] },
@@ -367,7 +387,7 @@ describe('issue #5：冻结态必须在摘队列之前就翻转', () => {
     })
 
     expect(freezeStore.getSnapshot('s1').frozen).toBe(true)
-    expect(freezeStore.getSnapshot('s1').pending.map((e) => e.text)).toEqual(['甲', '乙'])
+    expect(freezeStore.getSnapshot('s1').pending).toEqual([{ text: '甲', tier: 'queue', queueId: 'm1', removalPending: true }]) // Persist before requesting removal.
     expect(view.container.querySelector('button')?.textContent).toContain('steer.resume')
 
     await act(async () => {

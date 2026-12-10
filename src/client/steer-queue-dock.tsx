@@ -40,40 +40,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { freezeStore, pushPending, setTierAt, updatePendingAt, removePendingAt, movePending } from './freeze-store.ts'
 import css from './steer-queue-dock.module.css'
-
-/**
- * Suppress the OFFICIAL queue dock entirely: our shadowing entry owns the
- * `queue` cell, so the official dock is only ever mounted as a crash fallback
- * — and its per-row 插话发送 duplicates our yellow tier.
- *
- * Two rules, deliberately:
- *  1. `[data-queue-dock]` — the host's own attribute on the dock's root
- *     (`QueueDock.tsx`: `jsx('div', { className: css.dock, 'data-queue-dock': '' })`).
- *     Hash-free and locale-free, so it survives a host rebuild. This is the rule
- *     that has to work.
- *  2. `[class*="_7yHdaG_dock"]` — the old css-module hash. Kept only for hosts
- *     that predate the attribute; on the current build it matches nothing
- *     (measured: 0 occurrences of `_7yHdaG` in the 0.2.2-rc.3 `app.asar`, which
- *     rehashed the module to `F07MqG`). That is exactly the defect issue #5
- *     reported — the single-rule version was dead on arrival here, so the
- *     official dock was never hidden and its per-row steer duplicated ours.
- *
- * Class-based matching stays narrow on purpose: `[class*="_dock"]` alone would
- * also catch `GRgSLq_dock` / `Gc24Bq_dock` / `n75qPq_dock` (other host docks).
- * The aria-label net the old comment promised is NOT usable — the official steer
- * button and our own yellow tier render the same 插话发送 label, so an attribute
- * rule on it would hide our own button too.
- */
-const HIDE_OFFICIAL_QUEUE_CSS =
-  '[data-queue-dock]{display:none!important}'
-  + '[class*="_7yHdaG_dock"]{display:none!important}'
-if (typeof document !== 'undefined' && document.querySelector('style[data-plugin-css="dsh-input-traffic/hide-official-steer"]') === null) {
-  const tag = document.createElement('style')
-  tag.dataset.plugin = 'dsh-input-traffic'
-  tag.dataset.pluginCss = 'dsh-input-traffic/hide-official-steer'
-  tag.textContent = HIDE_OFFICIAL_QUEUE_CSS
-  document.head.appendChild(tag)
-}
+import { resendRow, rebuildQueue as rebuildRecoverably, isQueueTransactionActive, runQueueTransaction } from './queue-transactions.ts'
 
 /** One mutation accepted by the conversation queue verb. */
 export type SteerQueueAction =
@@ -94,6 +61,7 @@ const COLLAPSE_KEY = 'dsh-input-traffic:collapsed:v2'
 
 /** Queue operations injected by the session-scoped registration. */
 export interface SteerQueueDockInjected {
+  readQueueRow?: (itemId: string) => Promise<'queued' | 'removed' | 'claimed'>
   updateQueue: (itemId: string, action: SteerQueueAction) => Promise<void>
   /** Cancel the current turn while preserving the pending queue. */
   cancel: () => Promise<void>
@@ -228,10 +196,11 @@ const NO_ECHOES: readonly PendingSubmission[] = []
  * Queue strip with three-tier planning: one item renders directly; multiple
  * items default to a collapsible count header; an empty queue renders nothing.
  */
-export function SteerQueueDock({ sessionId, useSession, useProjection, input, updateQueue, cancel, send, setDraft, notify, t }: SteerQueueDockProps) {
+export function SteerQueueDock({ sessionId, useSession, useProjection, input, updateQueue, readQueueRow, cancel, send, setDraft, setComposerBlock, notify, t }: SteerQueueDockProps) {
   // Queue rows live in the session's `inbox` PROJECTION (0.1.7+): `next-turn`
   // is the plain queue (green tier), `next-step` the steered band (yellow).
   // The session store never carried a `queue` field on released hosts.
+  const port = { updateQueue, readQueueRow, cancel, send, setComposerBlock }
   const inbox = useProjection('inbox')
   // Echoes the conversation body may already paint; absent on the host lines
   // that served this snapshot from the retired runtime package. `queued`
@@ -244,10 +213,10 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
   }, [submissionEchoes])
   // Wire rows carry no `.text`; derive it from the content blocks, falling
   // back to a declared text for fixture/local rows.
-  const queue = useMemo(() => (inbox?.['next-turn'] ?? []).filter(row => !isEchoedInChat(row, echoedInChat)).map(row => ({ ...row, text: textOf(row.content) ?? row.text ?? null })), [inbox, echoedInChat])
+  const queue = useMemo(() => (inbox?.['next-turn'] ?? []).filter(row => !isEchoedInChat(row, echoedInChat)).map(row => ({ ...row, text: row.content?.length ? textOf(row.content) : row.text ?? null })), [inbox, echoedInChat])
   // `next-step` mixes human steering with injected context (host notices,
   // third-party block opinions); only the human rows belong in the yellow band.
-  const steering = useMemo(() => (inbox?.['next-step'] ?? []).filter(row => isHumanSteer(row) && !isEchoedInChat(row, echoedInChat)).map(row => ({ ...row, text: textOf(row.content) ?? row.text ?? null })), [inbox, echoedInChat])
+  const steering = useMemo(() => (inbox?.['next-step'] ?? []).filter(row => isHumanSteer(row) && !isEchoedInChat(row, echoedInChat)).map(row => ({ ...row, text: row.content?.length ? textOf(row.content) : row.text ?? null })), [inbox, echoedInChat])
   const running = useSession(s => s.running)
   // Parity with the official dock: a continuable subagent context still owns
   // a mutable queue; requiring strict null kept the whole action row hidden
@@ -351,7 +320,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
   ): Promise<boolean> => {
     setBusy(itemId)
     try {
-      await updateQueue(itemId, action)
+      await runQueueTransaction(sid, () => updateQueue(itemId, action))
       return true
     } catch {
       notify('error', failure)
@@ -367,7 +336,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
     const text = editing.text
     setBusy(itemId)
     try {
-      await updateQueue(itemId, { kind: 'edit', content: [{ type: 'text', text }] })
+      await runQueueTransaction(sid, () => updateQueue(itemId, { kind: 'edit', content: [{ type: 'text', text }] }))
       setEditing(null)
     } catch {
       // The edit failed (the agent may have claimed the row mid-edit): fall
@@ -401,41 +370,9 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
   const interruptRow = async (row: { id: string; text: string }): Promise<void> => {
     setBusy(row.id)
     try {
-      await cancel()
-      // Steered (yellow) rows come back last, matching the dock's visual order.
-      const displaced = [...queue.filter(candidate => candidate.id !== row.id), ...steering]
-      const restored: typeof displaced = []
-      let restoreFailed = false
-      for (const candidate of displaced) {
-        try {
-          await updateQueue(candidate.id, { kind: 'remove' })
-          restored.push(candidate)
-        } catch (error) {
-          // queue-item-not-found: the agent claimed it before the interruption
-          // landed — re-sending would duplicate a message it already owns.
-          if (!(error instanceof Error) || !error.message.includes('queue-item-not-found')) restoreFailed = true
-        }
-      }
-      try {
-        await updateQueue(row.id, { kind: 'remove' })
-      } catch {
-        // Claimed already: the re-send below is still what makes it the next
-        // input, so a stale row identity is not fatal here.
-      }
-      try {
-        await send(row.text)
-      } finally {
-        // A failed target send must not swallow the rest of the user's queue.
-        for (const candidate of restored) {
-          if (candidate.text === null) continue
-          try {
-            await send(candidate.text)
-          } catch {
-            restoreFailed = true
-          }
-        }
-      }
-      if (restoreFailed) notify('error', t('steer.nowFailed'))
+      const rows = [...queue, ...steering]
+      const next = [row, ...rows.filter(candidate => candidate.id !== row.id)]
+      await rebuildRecoverably(sid, rows, next, port, true)
     } catch {
       notify('error', t('steer.nowFailed'))
     } finally {
@@ -456,7 +393,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
     }
     setBusy(row.id)
     try {
-      await updateQueue(row.id, { kind: 'steer' })
+      await runQueueTransaction(sid, () => updateQueue(row.id, { kind: 'steer' }))
     } catch {
       notify('error', t('steer.nextFailed'))
     } finally {
@@ -473,8 +410,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
     if (row.text === null) return
     setBusy(row.id)
     try {
-      await updateQueue(row.id, { kind: 'remove' })
-      await send(row.text)
+      await resendRow(sid, row, false, port)
     } catch {
       notify('error', t('steer.revokeFailed'))
     } finally {
@@ -493,22 +429,10 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
   const rebuildQueue = async (rows: readonly { id: string; text: string | null }[], next: readonly { id: string; text: string | null }[]): Promise<void> => {
     setBusy(REORDER_MARK)
     try {
-      for (const row of rows) {
-        try {
-          await updateQueue(row.id, { kind: 'remove' })
-        } catch (error) {
-          if (error instanceof Error && error.message.includes('queue-item-not-found')) {
-            notify('error', t('steer.reorderStale'))
-            return
-          }
-          throw error
-        }
-      }
-      for (const row of next) {
-        if (row.text !== null) await send(row.text)
-      }
-    } catch {
-      notify('error', t('steer.reorderFailed'))
+      await rebuildRecoverably(sid, rows, next, port)
+    } catch (error) {
+      const stale = error instanceof Error && error.cause instanceof Error && error.cause.message === 'QUEUE_ROW_ALREADY_CLAIMED'
+      notify('error', t(stale ? 'steer.reorderStale' : 'steer.reorderFailed'))
     } finally {
       setBusy(null)
     }
@@ -578,6 +502,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
       setEditing(null)
       return
     }
+    if (isQueueTransactionActive(sid)) return
     updatePendingAt(sid, index, text)
     setEditing(null)
   }
@@ -595,21 +520,26 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
   const appendFrozen = (): void => {
     const text = frozenDraft.trim()
     if (text === '') return
+    if (isQueueTransactionActive(sid)) return
     pushPending(sid, text, 'queue')
     setFrozenDraft('')
   }
 
   const clearAll = async (): Promise<void> => {
+    if (isQueueTransactionActive(sid)) return
     setClearing(true)
     // Cancel the current run and clear every pending row (queued and
     // steering alike). Removal races the agent claiming rows;
     // item-not-found is a normal convergence and must not surface.
     const pending = [...queue, ...steering]
     try {
-      await cancel()
-      await Promise.all(pending.map(row =>
-        updateQueue(row.id, { kind: 'remove' }).catch(() => undefined),
-      ))
+      await runQueueTransaction(sid, async () => {
+        await cancel()
+        for (const row of pending) {
+          try { await updateQueue(row.id, { kind: 'remove' }) }
+          catch (error) { if (!(error instanceof Error) || !error.message.includes('queue-item-not-found')) throw error }
+        }
+      })
     } catch {
       notify('error', t('steer.clearFailed'))
     } finally {
@@ -704,7 +634,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                     const from = dragIndex.current
                     dragIndex.current = null
                     setDragOver(null)
-                    if (from !== null) movePending(sid, from, i)
+                    if (from !== null && !isQueueTransactionActive(sid)) movePending(sid, from, i)
                   }}
                   onDragEnd={() => {
                     dragIndex.current = null
@@ -770,7 +700,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                             className={css.action}
                             aria-label={t('steer.moveUp')}
                             disabled={i === 0}
-                            onClick={() => movePending(sid, i, i - 1)}
+                            onClick={() => { if (!isQueueTransactionActive(sid)) movePending(sid, i, i - 1) }}
                           >
                             <IconChevronUpOutlineMedium />
                           </button>
@@ -781,7 +711,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                             className={css.action}
                             aria-label={t('steer.moveDown')}
                             disabled={i === frozenPending.length - 1}
-                            onClick={() => movePending(sid, i, i + 1)}
+                            onClick={() => { if (!isQueueTransactionActive(sid)) movePending(sid, i, i + 1) }}
                           >
                             <IconChevronDownOutlineMedium />
                           </button>
@@ -791,7 +721,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                             type="button"
                             className={css.action}
                             aria-label={t('queue.edit')}
-                            onClick={() => { setEditing({ id: `frozen:${i}`, text }) }}
+                            onClick={() => { if (isQueueTransactionActive(sid)) return; setEditing({ id: `frozen:${i}`, text }) }}
                           >
                             <IconEditOutlineMedium size={14} />
                           </button>
@@ -801,7 +731,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                             type="button"
                             className={css.action}
                             aria-label={t('queue.remove')}
-                            onClick={() => removePendingAt(sid, i)}
+                            onClick={() => { if (!isQueueTransactionActive(sid)) removePendingAt(sid, i) }}
                           >
                             <IconTrashOutlineMedium size={14} />
                           </button>
@@ -815,7 +745,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                               className={`${css.tier} ${css.tierNow}`}
                               aria-label={t('steer.now')}
                               aria-pressed={entry.tier === 'force' || undefined}
-                              onClick={() => setTierAt(sid, i, 'force')}
+                              onClick={() => { if (!isQueueTransactionActive(sid)) setTierAt(sid, i, 'force') }}
                             >
                               <span className={css.dot} aria-hidden />
                             </button>
@@ -826,7 +756,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                               className={`${css.tier} ${css.tierNext}`}
                               aria-label={t('steer.next')}
                               aria-pressed={entry.tier === 'safe_point' || undefined}
-                              onClick={() => setTierAt(sid, i, 'safe_point')}
+                              onClick={() => { if (!isQueueTransactionActive(sid)) setTierAt(sid, i, 'safe_point') }}
                             >
                               <span className={css.dot} aria-hidden />
                             </button>
@@ -837,7 +767,7 @@ export function SteerQueueDock({ sessionId, useSession, useProjection, input, up
                               className={`${css.tier} ${css.tierLater}`}
                               aria-label={t('steer.later')}
                               aria-pressed={entry.tier === 'queue' || undefined}
-                              onClick={() => setTierAt(sid, i, 'queue')}
+                              onClick={() => { if (!isQueueTransactionActive(sid)) setTierAt(sid, i, 'queue') }}
                             >
                               <span className={css.dot} aria-hidden />
                             </button>

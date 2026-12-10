@@ -40,9 +40,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { NS, dictionaries } from './locales.ts'
 import { SteerQueueDock } from './steer-queue-dock.tsx'
 import type { SteerQueueDockInjected } from './steer-queue-dock.tsx'
+import { readHostQueueRow, type QueueReadRemote } from './queue-reconciliation.ts'
 import { FreezeButton } from './freeze-button.tsx'
 import { InputTrafficFamilyCard } from './family-card.tsx'
 import { HideEnterRow } from './hide-enter-row.tsx'
+import { sendAtSafePoint, type Rc2SessionRegistry } from './rc2-session-port.ts'
+import { recoveriesForMount } from './queue-transactions.ts'
 import { BridgeDocHandle } from './bridge-scope.ts'
 import { draftWriter, registerSettingsFaces, type SettingsDocHandle } from './compat.ts'
 import { claimFamilyHostIfOrphaned, type FamilyHostSlots } from './family-host.ts'
@@ -75,12 +78,8 @@ export const QUEUE_DOCK_ORDER = 1000
  * @param actx - agent-scoped context of the owning session.
  * @param text - message text to deliver.
  */
-function steerPrompt(actx: ClientContext, text: string): Promise<void> {
-  // steer-mode prompt 面在本版（main@0.2.8）契约中未声明；resume 落到 conversation.send
-  // （排队到下一轮）交付 safe_point 文本，与 feature 分支语义对齐但取当前可用 API。
-  const conversation = actx.get('conversation')
-  if (conversation === undefined) return Promise.reject(new Error('steer resume: conversation service unavailable'))
-  return conversation.send(text)
+function steerPrompt(ctx: ClientContext, actx: ClientContext, text: string): Promise<void> {
+  return sendAtSafePoint(actx, ctx.sessions as unknown as Rc2SessionRegistry, text)
 }
 
 /**
@@ -169,10 +168,18 @@ export function apply(ctx: ClientContext): void {
     ),
     'dsh-input-traffic: family host backstop',
   )
+  for (const id of recoveriesForMount()) {
+    const actx = ctx.sessions.scope(id as SessionId)
+    actx?.get('conversation')?.blocks.set(id as SessionId, { reason: 'Detached messages are preserved. Resume them before sending new input.' })
+  }
   registerSettingsFaces(ctx, {
     namespace: CONVERSATION_SETTINGS_NAMESPACE,
     field: BUSY_ENTER_FIELD,
     value: 'queue',
+    onError: (error) => {
+      console.warn('[dsh-input-traffic] busyEnter setting write failed:', error)
+      if (typeof window !== 'undefined') window.alert('Input Traffic: could not save busy Enter behavior. Check settings before sending input.')
+    },
     onScope: (scope) => {
       familyScopeRef.scope = scope
       nativeScopeResolved = true
@@ -194,9 +201,12 @@ export function apply(ctx: ClientContext): void {
       const conversation = actx.get('conversation')
       if (conversation === undefined) throw new Error('steer dock: conversation service unavailable')
       return {
+        readQueueRow: (itemId) => readHostQueueRow(ctx.remote as unknown as QueueReadRemote, String(sessionId), itemId),
         updateQueue: (itemId, action) => conversation.updateQueue(itemId as never, action),
         cancel: () => conversation.cancel(),
         send: (text) => conversation.send(text),
+        sessionId: String(sessionId),
+        setComposerBlock: (reason) => conversation.blocks.set(sessionId, reason === undefined ? undefined : { reason }),
         setDraft: draftWriter(conversation, actx),
         notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
       }
@@ -215,11 +225,12 @@ export function apply(ctx: ClientContext): void {
       const conversation = actx.get('conversation')
       if (conversation === undefined) throw new Error('steer freeze: conversation service unavailable')
       return {
+        readQueueRow: (itemId) => readHostQueueRow(ctx.remote as unknown as QueueReadRemote, String(sessionId), itemId),
         updateQueue: (itemId, action) => conversation.updateQueue(itemId as never, action),
         cancel: () => conversation.cancel(),
         send: (text) => conversation.send(text),
-        // safe_point 恢复经 conversation.send 排队到下一轮（本版契约无 steer prompt 面）。
-        sendSteer: (text) => steerPrompt(actx, text),
+        // Preserve next-step intent through the owning session binding.
+        sendSteer: (text) => steerPrompt(ctx, actx, text),
         sessionId: String(sessionId),
         setDraft: draftWriter(conversation, actx),
         notify: (level, text) => { conversation.input.for(actx).notify(level, text) },

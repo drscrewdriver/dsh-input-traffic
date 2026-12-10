@@ -21,6 +21,9 @@ export type FrozenTier = 'queue' | 'safe_point' | 'force'
 export interface FrozenEntry {
   text: string
   tier: FrozenTier
+  /** Present only until an ambiguous remove is reconciled against the Host. */
+  queueId?: string
+  removalPending?: true
 }
 
 export interface FreezeState {
