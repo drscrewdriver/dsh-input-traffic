@@ -177,6 +177,13 @@ export function apply(ctx: ClientContext): void {
       familyScopeRef.scope = scope
       nativeScopeResolved = true
     },
+    // The startup pin is fire-and-forget (`void`), so a rejected write used to
+    // disappear entirely: the plugin looked pinned while the host kept its own
+    // value. Report it the same way the bridge arm below does — one warning,
+    // no blocking dialog (the pin retries on the next mount anyway).
+    onError: (error) => {
+      console.warn('[dsh-input-traffic] busyEnter pin failed:', error)
+    },
   })
 
   // Shadow the official queue dock with the three-tier planning strip. The
