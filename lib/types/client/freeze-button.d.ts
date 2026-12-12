@@ -13,5 +13,5 @@ export type FreezeButtonProps = Pick<PropsRuntime<'conversation.input.right'>, '
  * Freeze/resume toggle for the peak-hour scenario.
  * @param props - slot props; the session snapshot drives the detach list.
  */
-export declare function FreezeButton({ useProjection, updateQueue, cancel, send, sendSteer, sessionId, setComposerBlock, notify, t }: FreezeButtonProps): import("react").JSX.Element;
+export declare function FreezeButton({ useProjection, updateQueue, readQueueRow, cancel, send, sendSteer, sessionId, setComposerBlock, notify, t }: FreezeButtonProps): import("react").JSX.Element;
 //# sourceMappingURL=freeze-button.d.ts.map
