@@ -7,7 +7,7 @@
 - [한국어 changelog](./CHANGELOG.ko.md)
 - [Português changelog](./CHANGELOG.pt.md)
 
-## Unreleased
+## 0.7.26 (2026-12-13)
 
 ### 修正: クライアント成果物にビルドマシンの絶対パスが混入しないようにした
 

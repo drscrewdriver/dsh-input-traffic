@@ -7,7 +7,7 @@ Registradas aqui todas as mudanças importantes e correções de bugs. As versõ
 - [Changelog em coreano](./CHANGELOG.ko.md)
 - [Changelog em português](./CHANGELOG.pt.md)
 
-## Não lançado
+## 0.7.26 (2026-12-13)
 
 ### Correção: o artefato do cliente não carrega mais o caminho absoluto da máquina de build
 

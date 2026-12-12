@@ -7,7 +7,7 @@
 - [한국어 changelog](./CHANGELOG.ko.md)
 - [Português changelog](./CHANGELOG.pt.md)
 
-## Unreleased
+## 0.7.26 (2026-12-13)
 
 ### 수정: 클라이언트 산출물에 빌드 머신의 절대 경로가 섞이지 않도록 수정
 
