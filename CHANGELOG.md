@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.7.28 (2026-12-13)
+
+### 修复：追加输入「进队但看不见」——apply() 被一次可选面探测抛死
+
+**现象**：agent 运行中追加的输入没有队列横条，像是被吞掉；等这一轮结束，它又作为下一条消息冒出来。
+宿主侧其实一直在正常入队（会话日志里每次提交都有 `agent/inbox/spliced`，`target` 为 `next-turn`）。
+
+**根因**：0.7.26 为「丢失删除回执不猜」新增的 `queueRowReader(ctx)` 直接读 `ctx.remote`——这个面故意
+没有写进 `inject`（per-line 服务写进插件级 inject 会让整条 fiber 在缺它的线上 PENDING）。宿主 ctx 是
+带守卫的代理，读未声明的服务不是返回 `undefined`，而是 **抛错**：
+
+```
+Error: cannot get property "remote" without inject
+    at queueRowReader (client.js)
+    at apply (client.js)
+```
+
+于是 `apply()` 在注册任何席位之前就中断：dock 不挂、冻结按钮不挂、busyEnter 钉值不生效、字典不注册；
+而 CSS Modules 的 `[data-queue-dock]{display:none!important}` 是**模块级**注入的，早已把宿主官方 dock 藏掉。
+两边同时消失 = 追加输入进队后没有任何可见载体。
+
+**修复**：可选面探测一律降级为「缺席」——读不到 `remote` 就当该宿主不提供权威行读，歧义删除保持
+`QUEUE_REMOVAL_UNCONFIRMED`（保留副本、不猜、不重发），绝不再让一个可选能力把整块 UI 带走。
+
+**回归**：`tests/client-apply.client.spec.tsx` 新增一例，把宿主 ctx 的 `remote` 换成「一读就抛」的
+getter，断言 `apply()` 不抛且四个席位（dock / 冻结按钮 / 家族卡 / busyEnter 行）照样注册。把修复回退，
+该例立即变红（`cannot get property "remote" without inject`），其余 10 例仍绿。
+
+## 0.7.27 (2026-12-13)
+
+### 修复：一次普通队列操作就把等待区冻住，追加输入进不了队列
+
+**现象**：追加输入进不了等待队列；等待区显示成「已冻结」，或干脆只剩一条冻结横幅，正文区输入回车后也不排队。
+
+**根因**（0.7.26 吸收 PR #11 时引入，三处叠加）：
+
+- `remove()` 复用 `preserve()`，而 `preserve()` 的缺省语义是「只要还有待处理行就算冻结」。于是**每一次**单行操作（改一条、删一条、重发一条、红档打断、拖拽排序）都会把会话置为 frozen，并顺带写下一份 sessionStorage 恢复副本。
+- `resendRow` / `rebuildQueue` 的失败臂只把错误抛出去，没有把 `block(port)` 抬起的 composer 锁放回；agent 抢先认领了某一行（`queue-item-not-found`，很常见）就留下一个永久禁用的输入框。
+- `apply()` 在挂载时对**每一份**恢复副本无差别重抬 composer 锁，连「空副本」（行全被认领、列表为空）也照抬——而空副本按设计本该是「解冻」。
+
+于是：做一次普通队列操作 → frozen 落盘 → 下次挂载继续 frozen + composer 锁死 → 新输入既不进队列也没有报错。
+
+**修复**：
+
+- `preserve()` 拆开「崩溃保护副本」与「UI 冻结态」两个概念：副本照写（丢了再问宿主，不猜），frozen 只由显式冻结决定。`remove()` 改走 `keep()`，透传当前的 frozen，不再自己造冻结。
+- 新增 `releaseUnlessFrozen()`：重发/排序的失败臂在会话确实没被冻结时放回 composer 锁。
+- 挂载期重抬 composer 锁的循环去掉：恢复副本只用于「行还在我这儿」，不再替用户锁输入。真正的冻结由冻结按钮的横幅与恢复动作表达。
+- 恢复副本的订阅只镜像 frozen 会话——之前它会在任意 unfrozen 写入时把正在事务中的副本删掉，恰好毁掉这份副本存在的意义。
+- 空副本（`[]`）不再恢复成 frozen。
+
+**验证**：`tests/queue-transactions.client.spec.tsx` 新增 4 例——成功重发后不冻结且无残留副本、重发失败放回 composer、排序丢行不冻结且不锁输入、空副本不抬冻结；去掉任一处修复，对应断言立即失败。全量 `npm test` 14 文件 / 159 测试通过，`npm run lint` 0 problem，`npm run build` 产物已更新。
+
 ## 0.7.26 (2026-12-13)
 
 ### 修复：客户端产物不再夹带构建机的绝对路径

@@ -104,6 +104,10 @@ export function initRecoveryPersistence(): void {
     if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
       for (const [sid, rows] of Object.entries(parsed)) {
         if (!Array.isArray(rows)) continue
+        // An empty copy is not a freeze: it is the tail of a transaction that
+        // detached nothing (or everything was claimed before the detach). Such
+        // a mount would show the frozen banner with no row to resume, so drop it.
+        if (rows.length === 0) continue
         if (!rows.every(row => row !== null && typeof row === 'object'
           && typeof (row as { text?: unknown }).text === 'string'
           && ['queue', 'safe_point', 'force'].includes(String((row as { tier?: unknown }).tier)))) continue
@@ -115,12 +119,17 @@ export function initRecoveryPersistence(): void {
     /* Invalid old recovery never replaces a live inbox. */
   }
   freezeStore.subscribe(() => {
+    // Mirror only frozen sessions: an unfrozen store says nothing about the
+    // crash-safety copies a still-running transaction holds, and deleting them
+    // here would lose the very texts this map exists to protect.
+    let touched = false
     for (const sid of [...recoveries.keys()]) {
       const state = freezeStore.getSnapshot(sid)
-      if (state.frozen) recoveries.set(sid, state.pending.map(row => ({ ...row })))
-      else recoveries.delete(sid)
+      if (!state.frozen) continue
+      recoveries.set(sid, state.pending.map(row => ({ ...row })))
+      touched = true
     }
-    persistRecoveries()
+    if (touched) persistRecoveries()
   })
 }
 
@@ -147,6 +156,8 @@ export function resetQueueTransactions(): void {
   removalsInFlight.clear()
   recoveries.clear()
   persistRecoveries()
+  // A teardown ends this mount: the next init binds its own subscription.
+  persistenceBound = false
 }
 
 /**
@@ -157,15 +168,12 @@ export function resetQueueTransactions(): void {
  * last row went away (issue #5, defect 2).
  */
 function preserve(sid: string, pending: readonly FrozenEntry[], frozen = pending.length > 0): void {
-  if (!frozen) {
-    recoveries.delete(sid)
-    persistRecoveries()
-    freezeStore.set(sid, { frozen: false, pending: [] })
-    return
-  }
-  recoveries.set(sid, pending.map(row => ({ ...row })))
+  // The copy is crash-safety, not UI state: it survives an unfinished detach
+  // whether or not the session is frozen, so a lost removal is never guessed.
+  if (pending.length === 0) recoveries.delete(sid)
+  else recoveries.set(sid, pending.map(row => ({ ...row })))
   persistRecoveries()
-  freezeStore.set(sid, { frozen: true, pending })
+  freezeStore.set(sid, { frozen, pending })
 }
 
 /**
@@ -231,6 +239,31 @@ async function reconcileRemovals(sid: string, port: MutationPort): Promise<void>
 }
 
 /**
+ * Keep a detached copy visible without turning the session frozen.
+ *
+ * `preserve` defaults to "frozen whenever something is pending", which is right
+ * for an explicit freeze but wrong for the transient detach inside one
+ * reorder / resend / interrupt: those transactions commit their own `finish()`,
+ * and freezing them mid-flight raised the banner, wrote a recovery copy and
+ * blocked the composer for a queue the user never asked to freeze.
+ * @param sid - owning session id.
+ * @param pending - rows the transaction currently holds.
+ */
+function keep(sid: string, pending: readonly FrozenEntry[]): void {
+  const frozen = freezeStore.getSnapshot(sid).frozen
+  if (pending.length === 0 && !frozen) {
+    preserve(sid, [])
+    return
+  }
+  preserve(sid, pending, frozen)
+}
+
+/** Release the composer a failed transaction blocked, unless a freeze owns it. */
+function releaseUnlessFrozen(sid: string, port: MutationPort): void {
+  if (!freezeStore.getSnapshot(sid).frozen) unblock(port)
+}
+
+/**
  * Persist one row and request its removal.
  * @returns true when the host acknowledged the removal, false when the row was
  *   already claimed (nothing to replay).
@@ -242,17 +275,17 @@ async function remove(port: MutationPort, sid: string, row: TextQueueRow, tier: 
   const entry: FrozenEntry = { text: row.text ?? '', tier, queueId: row.id, removalPending: true }
   const before = freezeStore.getSnapshot(sid).pending
   const known = before.findIndex(candidate => candidate.queueId === row.id)
-  preserve(sid, known >= 0 ? before.map((candidate, index) => index === known ? entry : candidate) : [...before, entry])
+  keep(sid, known >= 0 ? before.map((candidate, index) => index === known ? entry : candidate) : [...before, entry])
   try {
     await port.updateQueue(row.id, { kind: 'remove' })
     // Committed: the copy no longer carries an ambiguous identity.
-    preserve(sid, freezeStore.getSnapshot(sid).pending.map(candidate =>
+    keep(sid, freezeStore.getSnapshot(sid).pending.map(candidate =>
       candidate.queueId === row.id ? { text: candidate.text, tier: candidate.tier } : candidate))
     return true
   } catch (error) {
     if (isClaimed(error)) {
       // The agent owns this message now; replaying it would duplicate it.
-      preserve(sid, freezeStore.getSnapshot(sid).pending.filter(candidate => candidate.queueId !== row.id))
+      keep(sid, freezeStore.getSnapshot(sid).pending.filter(candidate => candidate.queueId !== row.id))
       return false
     }
     // A rejected RPC does not say whether the host committed the removal.
@@ -375,6 +408,9 @@ export async function resendRow(sid: string, row: TextQueueRow, interrupt: boole
       await port.send(row.text ?? '')
       finish(sid, port)
     } catch (error) {
+      // Nothing is frozen here: the session must get its composer back or the
+      // failed resend would block every later input (including the queue).
+      releaseUnlessFrozen(sid, port)
       throw new QueueTransactionError('QUEUE_RESEND_PRESERVED', { cause: error })
     }
   })
@@ -418,6 +454,9 @@ export async function rebuildQueue(sid: string, rows: readonly TextQueueRow[], n
       }
       finish(sid, port)
     } catch (error) {
+      // Same rule as the resend path: a reorder that cannot finish releases the
+      // composer it blocked, so the waiting queue stays usable.
+      releaseUnlessFrozen(sid, port)
       // Wrapped, never swallowed: the cause chain keeps `QUEUE_ROW_ALREADY_CLAIMED`
       // reachable so the dock can tell "the queue changed" from "offline".
       throw new QueueTransactionError('QUEUE_REORDER_PRESERVED', { cause: error })

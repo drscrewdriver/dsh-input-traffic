@@ -44,7 +44,7 @@ import { FreezeButton } from './freeze-button.tsx'
 import { InputTrafficFamilyCard } from './family-card.tsx'
 import { HideEnterRow } from './hide-enter-row.tsx'
 import { readHostQueueRow, type QueueReadRemote } from './queue-reconciliation.ts'
-import { initRecoveryPersistence, recoveriesForMount } from './queue-transactions.ts'
+import { initRecoveryPersistence } from './queue-transactions.ts'
 import { sendAtSafePoint, type Rc2SessionRegistry } from './rc2-session-port.ts'
 import { BridgeDocHandle } from './bridge-scope.ts'
 import { draftWriter, registerSettingsFaces, type SettingsDocHandle } from './compat.ts'
@@ -91,7 +91,22 @@ function steerPrompt(ctx: ClientContext, actx: ClientContext, text: string): Pro
  * @param itemId - the original queue id.
  */
 function queueRowReader(ctx: ClientContext) {
-  const remote = (ctx as unknown as { remote?: QueueReadRemote }).remote
+  // `remote` is a HOST-OPTIONAL face and is deliberately NOT in `inject`: a
+  // plugin-level inject of a per-line service would park the whole fiber
+  // PENDING on the lines that lack it. The host ctx is a guarded proxy, so
+  // reading an undeclared service THROWS (`cannot get property "remote"
+  // without inject`) instead of returning undefined — and a throw here used to
+  // abort `apply()` before any slot was registered, while the module-level CSS
+  // had already hidden the official dock. Net effect: the queue strip vanished
+  // and appended input looked swallowed (0.7.26 regression).
+  let remote: QueueReadRemote | undefined
+  try {
+    remote = (ctx as unknown as { remote?: QueueReadRemote }).remote
+  } catch {
+    // Not injected on this host line: ambiguous removals keep their copy and
+    // block the resend (QUEUE_REMOVAL_UNCONFIRMED) instead of guessing.
+    remote = undefined
+  }
   if (remote === undefined) return undefined
   return (sessionId: string) => (itemId: string) => readHostQueueRow(remote, sessionId, itemId)
 }
@@ -185,14 +200,7 @@ export function apply(ctx: ClientContext): void {
     ),
     'dsh-input-traffic: family host backstop',
   )
-  // A restored recovery copy (sessionStorage) means the previous mount was
-  // frozen when it went away: re-raise the composer block so Enter cannot leak
-  // into a conversation whose queue is detached.
   const readQueueRowFor = queueRowReader(ctx)
-  for (const id of recoveriesForMount()) {
-    ctx.sessions.scope(id as SessionId)?.get('conversation')?.blocks
-      .set(id as SessionId, { reason: 'steer.frozenInput' })
-  }
   registerSettingsFaces(ctx, {
     namespace: CONVERSATION_SETTINGS_NAMESPACE,
     field: BUSY_ENTER_FIELD,
