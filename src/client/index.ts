@@ -44,7 +44,7 @@ import { FreezeButton } from './freeze-button.tsx'
 import { InputTrafficFamilyCard } from './family-card.tsx'
 import { HideEnterRow } from './hide-enter-row.tsx'
 import { readHostQueueRow, type QueueReadRemote } from './queue-reconciliation.ts'
-import { initRecoveryPersistence, recoveriesForMount } from './queue-transactions.ts'
+import { initRecoveryPersistence } from './queue-transactions.ts'
 import { sendAtSafePoint, type Rc2SessionRegistry } from './rc2-session-port.ts'
 import { BridgeDocHandle } from './bridge-scope.ts'
 import { draftWriter, registerSettingsFaces, type SettingsDocHandle } from './compat.ts'
@@ -185,14 +185,7 @@ export function apply(ctx: ClientContext): void {
     ),
     'dsh-input-traffic: family host backstop',
   )
-  // A restored recovery copy (sessionStorage) means the previous mount was
-  // frozen when it went away: re-raise the composer block so Enter cannot leak
-  // into a conversation whose queue is detached.
   const readQueueRowFor = queueRowReader(ctx)
-  for (const id of recoveriesForMount()) {
-    ctx.sessions.scope(id as SessionId)?.get('conversation')?.blocks
-      .set(id as SessionId, { reason: 'steer.frozenInput' })
-  }
   registerSettingsFaces(ctx, {
     namespace: CONVERSATION_SETTINGS_NAMESPACE,
     field: BUSY_ENTER_FIELD,

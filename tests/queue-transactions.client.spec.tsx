@@ -5,8 +5,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { freezeStore, pushPending, resetFreezeStore } from '../src/client/freeze-store.ts'
 import {
-  QueueTransactionError, freezeQueue, isQueueTransactionActive, recoverySnapshot,
-  rebuildQueue, resendRow, resetQueueTransactions, resumeQueue, runQueueTransaction,
+  QueueTransactionError, freezeQueue, initRecoveryPersistence, isQueueTransactionActive, recoveriesForMount,
+  recoverySnapshot, rebuildQueue, resendRow, resetQueueTransactions, resumeQueue, runQueueTransaction,
 } from '../src/client/queue-transactions.ts'
 import { sendAtSafePoint } from '../src/client/rc2-session-port.ts'
 
@@ -137,5 +137,40 @@ describe('steer admission', () => {
     await expect(sendAtSafePoint({}, sessions, 'x')).rejects.toThrow('STEER_REQUIRES_SESSION_SCOPE')
     const scoped = { scopeOf: () => 's', binding: () => undefined }
     await expect(sendAtSafePoint({}, scoped, 'x')).rejects.toThrow('STEER_SESSION_NOT_RETAINED')
+  })
+})
+
+describe('transient mutations never freeze the session', () => {
+  it('leaves a successful resend unfrozen, unblocked and without a recovery copy', async () => {
+    const p = port()
+    await resendRow('s', { id: 'a', text: 'one' }, false, p)
+    expect(freezeStore.getSnapshot('s').frozen).toBe(false)
+    expect(recoverySnapshot('s')).toEqual([])
+    expect(p.setComposerBlock).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it('releases the composer when a resend cannot be admitted', async () => {
+    const p = port()
+    p.send.mockRejectedValueOnce(new Error('offline'))
+    await expect(resendRow('s', { id: 'a', text: 'one' }, false, p)).rejects.toThrow('QUEUE_RESEND_PRESERVED')
+    // The text is preserved for a later resume, but the session is not frozen:
+    // the waiting queue must keep accepting new input.
+    expect(freezeStore.getSnapshot('s').frozen).toBe(false)
+    expect(p.setComposerBlock).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it('keeps a reorder that lost a row unfrozen and unblocked', async () => {
+    const p = port()
+    p.updateQueue.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('queue-item-not-found'))
+    await expect(rebuildQueue('s', rows, [...rows].reverse(), p)).rejects.toThrow('QUEUE_REORDER_PRESERVED')
+    expect(freezeStore.getSnapshot('s').frozen).toBe(false)
+    expect(p.setComposerBlock).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it('ignores a saved copy that holds no rows instead of raising a freeze', () => {
+    sessionStorage.setItem('dsh-input-traffic:rc2-recovery:v1', JSON.stringify({ s: [] }))
+    initRecoveryPersistence()
+    expect(freezeStore.getSnapshot('s').frozen).toBe(false)
+    expect(recoveriesForMount()).toEqual([])
   })
 })
