@@ -100,6 +100,27 @@ describe('client apply()', () => {
     ])
   })
 
+  it('survives a host ctx that throws on an undeclared service read', () => {
+    // 宿主 ctx 是带守卫的代理：读未出现在 `inject` 里的服务不是返回 undefined，
+    // 而是抛 `cannot get property "remote" without inject`。0.7.26 在 apply() 顶部
+    // 直接读了这个可选面，异常令整个客户端半区中断——dock/冻结按钮/钉值全没注册，
+    // 而模块级 CSS 已经把官方 dock 设成 display:none，于是追加输入「进队但看不见」。
+    const { ctx, registrations } = makeCtx()
+    Object.defineProperty(ctx, 'remote', {
+      configurable: true,
+      get(): never {
+        throw new Error('cannot get property "remote" without inject')
+      },
+    })
+    expect(() => apply(ctx)).not.toThrow()
+    expect([...registrations.map(r => r.name)].sort()).toEqual([
+      'conversation.input.dock',
+      'conversation.input.right',
+      'dsh-family.tab',
+      'settings.general.item',
+    ])
+  })
+
   it('wins the official queue cell and renders bottom-most in the band', () => {
     const { ctx, registrations } = makeCtx()
     apply(ctx)

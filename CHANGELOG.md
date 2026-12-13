@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.7.28 (2026-12-13)
+
+### 修复：追加输入「进队但看不见」——apply() 被一次可选面探测抛死
+
+**现象**：agent 运行中追加的输入没有队列横条，像是被吞掉；等这一轮结束，它又作为下一条消息冒出来。
+宿主侧其实一直在正常入队（会话日志里每次提交都有 `agent/inbox/spliced`，`target` 为 `next-turn`）。
+
+**根因**：0.7.26 为「丢失删除回执不猜」新增的 `queueRowReader(ctx)` 直接读 `ctx.remote`——这个面故意
+没有写进 `inject`（per-line 服务写进插件级 inject 会让整条 fiber 在缺它的线上 PENDING）。宿主 ctx 是
+带守卫的代理，读未声明的服务不是返回 `undefined`，而是 **抛错**：
+
+```
+Error: cannot get property "remote" without inject
+    at queueRowReader (client.js)
+    at apply (client.js)
+```
+
+于是 `apply()` 在注册任何席位之前就中断：dock 不挂、冻结按钮不挂、busyEnter 钉值不生效、字典不注册；
+而 CSS Modules 的 `[data-queue-dock]{display:none!important}` 是**模块级**注入的，早已把宿主官方 dock 藏掉。
+两边同时消失 = 追加输入进队后没有任何可见载体。
+
+**修复**：可选面探测一律降级为「缺席」——读不到 `remote` 就当该宿主不提供权威行读，歧义删除保持
+`QUEUE_REMOVAL_UNCONFIRMED`（保留副本、不猜、不重发），绝不再让一个可选能力把整块 UI 带走。
+
+**回归**：`tests/client-apply.client.spec.tsx` 新增一例，把宿主 ctx 的 `remote` 换成「一读就抛」的
+getter，断言 `apply()` 不抛且四个席位（dock / 冻结按钮 / 家族卡 / busyEnter 行）照样注册。把修复回退，
+该例立即变红（`cannot get property "remote" without inject`），其余 10 例仍绿。
+
 ## 0.7.27 (2026-12-13)
 
 ### 修复：一次普通队列操作就把等待区冻住，追加输入进不了队列

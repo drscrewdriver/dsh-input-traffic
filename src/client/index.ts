@@ -91,7 +91,22 @@ function steerPrompt(ctx: ClientContext, actx: ClientContext, text: string): Pro
  * @param itemId - the original queue id.
  */
 function queueRowReader(ctx: ClientContext) {
-  const remote = (ctx as unknown as { remote?: QueueReadRemote }).remote
+  // `remote` is a HOST-OPTIONAL face and is deliberately NOT in `inject`: a
+  // plugin-level inject of a per-line service would park the whole fiber
+  // PENDING on the lines that lack it. The host ctx is a guarded proxy, so
+  // reading an undeclared service THROWS (`cannot get property "remote"
+  // without inject`) instead of returning undefined — and a throw here used to
+  // abort `apply()` before any slot was registered, while the module-level CSS
+  // had already hidden the official dock. Net effect: the queue strip vanished
+  // and appended input looked swallowed (0.7.26 regression).
+  let remote: QueueReadRemote | undefined
+  try {
+    remote = (ctx as unknown as { remote?: QueueReadRemote }).remote
+  } catch {
+    // Not injected on this host line: ambiguous removals keep their copy and
+    // block the resend (QUEUE_REMOVAL_UNCONFIRMED) instead of guessing.
+    remote = undefined
+  }
   if (remote === undefined) return undefined
   return (sessionId: string) => (itemId: string) => readHostQueueRow(remote, sessionId, itemId)
 }
