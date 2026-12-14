@@ -1,7 +1,7 @@
 # @bdd-source: src/client/session-guard-bridge.ts
 # @bdd-anchor: sessionGuardStopNextTurn
 # @bdd-anchor: sessionGuardResume
-# @bdd-hash: 4654ad5f6deb
+# @bdd-hash: 817535bc7db4
 
 Feature: client/session-guard-bridge
   作为本仓维护者
