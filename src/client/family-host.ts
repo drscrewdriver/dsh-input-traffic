@@ -152,6 +152,8 @@ export function projectLedger(slots: FamilyHostSlots): readonly FamilyTabEntry[]
  * @param isHeld - 探针：本插件的 tab 工厂是否已被执行（= 有人声明了子席位）。
  * @param label - 导航标题；家族共享节的标题，不是本插件名。
  * @param log - console 前缀（带插件名）。
+ * @param rank - 配置的接管分级（>= 1，缺省 FAMILY_CLAIM_RANK）。在默认时刻读取：
+ *   配置异步到达，读到更大的值就再等 (rank - 1) 个 STEP 才检查。
  * @returns 取消定时器与撤销接管注册的 disposer。
  */
 export function claimFamilyHostIfOrphaned(
@@ -160,10 +162,11 @@ export function claimFamilyHostIfOrphaned(
   label: () => string,
   log: string,
   ownTab?: { id: string; component: unknown; inject?: () => Record<string, unknown> },
+  rank: () => number = () => FAMILY_CLAIM_RANK,
 ): () => void {
   let disposeClaim: (() => void) | undefined
   let claimed = false
-  const timer = setTimeout(() => {
+  const claim = (): void => {
     // 有人持有声明（我们的工厂被跑过）或账本已有卡 → 只做成员，不上位。
     if (isHeld()) return
     const ledger: HostObservable<readonly FamilyTabEntry[]> = {
@@ -212,6 +215,12 @@ export function claimFamilyHostIfOrphaned(
       // section here would hide every member card instead of saving it.
       console.warn(`${log} family claim lost — withdrawing (${error instanceof Error ? error.message : String(error)})`)
     }
+  }
+  let timer = setTimeout(() => {
+    const configured = rank()
+    const extra = Number.isInteger(configured) && configured > FAMILY_CLAIM_RANK ? configured - FAMILY_CLAIM_RANK : 0
+    if (extra === 0) claim()
+    else timer = setTimeout(claim, extra * FAMILY_CLAIM_STEP_MS)
   }, FAMILY_CLAIM_DELAY_MS)
   return () => {
     clearTimeout(timer)
