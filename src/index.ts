@@ -15,7 +15,8 @@
  * `settings-unavailable` responses instead of failing the entry.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { registerSettingsBridgeRoutes } from './bridge.js'
+import { registerOptionsRoute, registerSettingsBridgeRoutes } from './bridge.js'
+import { normalizeOptions } from './options.js'
 
 /** The settings namespace the browser half pins (`ui-conversation.busyEnter`). */
 const BRIDGE_NS = 'ui-conversation'
@@ -31,7 +32,7 @@ interface SettingsServiceLike {
 }
 
 /** @param ctx - host-side context; registers the bridge route pair. */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config?: unknown): void {
   // Live settings ref: the child effect keeps entry activation independent of
   // the service (a host without settings just gets settings-unavailable).
   const settingsRef: { svc?: SettingsServiceLike } = {}
@@ -48,6 +49,8 @@ export function apply(ctx: Context): void {
     const injected = ctx as unknown as { webServer?: unknown; get?(name: string): unknown }
     const webServer = injected.webServer ?? injected.get?.('webServer')
     const offs = registerSettingsBridgeRoutes(webServer, () => settingsRef.svc, BRIDGE_NS)
+    const offOptions = registerOptionsRoute(webServer, normalizeOptions(config))
+    if (offOptions !== undefined) offs.push(offOptions)
     return () => { for (const off of offs) off() }
   }, 'dsh-input-traffic: settings bridge routes')
 }
