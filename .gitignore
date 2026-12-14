@@ -3,3 +3,4 @@ lib/
 *.tgz
 *.log
 .compat-results/
+.local/
