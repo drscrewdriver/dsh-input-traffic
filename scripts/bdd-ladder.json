@@ -129,7 +129,7 @@
       "rcVersion": "0.7.37-rc.1",
       "type": "B",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
