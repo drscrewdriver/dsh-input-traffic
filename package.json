@@ -43,7 +43,8 @@
     "CHANGELOG.md",
     "CHANGELOG.ja.md",
     "CHANGELOG.ko.md",
-    "CHANGELOG.pt.md"
+    "CHANGELOG.pt.md",
+    "bdd"
   ],
   "dsh": {
     "bundle": {
@@ -60,14 +61,17 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && tsdown",
     "prepack": "npm run build",
-    "test": "vitest run",
+    "test": "vitest run && node scripts/check-bdd-anchors.mjs",
     "clean": "node -e \"require('node:fs').rmSync('lib', { recursive: true, force: true })\"",
     "lint": "eslint src tests",
     "lint:fix": "eslint src tests --fix",
     "tdd": "vitest",
     "verify": "npm run lint && npm run test && npm run build && node examples/verify-assembly.mjs",
     "check:version": "node scripts/star-version.mjs --check",
-    "prebuild": "node scripts/star-version.mjs"
+    "prebuild": "node scripts/star-version.mjs",
+    "bdd:gen": "node scripts/gen-bdd-shadow.mjs --write",
+    "bdd:check": "node scripts/gen-bdd-shadow.mjs --check",
+    "test:shadow": "node scripts/test-shadow.mjs --check"
   },
   "engines": {
     "node": ">=20",
