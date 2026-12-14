@@ -15,6 +15,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { bridgeRoutesFor, registerSettingsBridgeRoutes } from '../src/bridge.js'
 import { apply as applyNode } from '../src/index.ts'
+import { OPTIONS_ROUTE } from '../src/options.ts'
 import { BridgeDocHandle } from '../src/client/bridge-scope.js'
 
 const NS = 'ui-conversation'
@@ -154,7 +155,7 @@ describe('node apply（桥接线）', () => {
     const svc = makeSvc()
     const { ctx, disposals } = makeNodeCtx(server, svc)
     applyNode(ctx as never)
-    expect(server.paths()).toEqual([DESCRIBE, MUTATE])
+    expect(server.paths()).toEqual([DESCRIBE, MUTATE, OPTIONS_ROUTE].sort())
     const d = await server.call(DESCRIBE, 'POST')
     expect(d.body).toMatchObject({ ok: true, value: { descriptor: { ns: NS } } })
     for (const off of disposals) off()
@@ -167,6 +168,18 @@ describe('node apply（桥接线）', () => {
     applyNode(ctx as never)
     expect(await server.call(DESCRIBE, 'POST')).toMatchObject({ body: { ok: false, code: 'settings-unavailable' } })
     for (const off of disposals) off()
+  })
+
+  it('entry config 经 options 路由下发；缺省为空对象', async () => {
+    const plain = makeServer()
+    const a = makeNodeCtx(plain, makeSvc())
+    applyNode(a.ctx as never)
+    expect(await plain.call(OPTIONS_ROUTE, 'GET')).toMatchObject({ code: 200, body: { ok: true, value: {} } })
+    const configured = makeServer()
+    const b = makeNodeCtx(configured, makeSvc())
+    applyNode(b.ctx as never, { familyClaimRank: 2 })
+    expect(await configured.call(OPTIONS_ROUTE, 'GET')).toMatchObject({ code: 200, body: { ok: true, value: { familyClaimRank: 2 } } })
+    for (const off of [...a.disposals, ...b.disposals]) off()
   })
 })
 
