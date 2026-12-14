@@ -1,5 +1,16 @@
 import { OPTIONS_ROUTE, normalizeOptions, type InputTrafficOptions } from '../options.ts'
 
+/** Alert text for a failed busyEnter pin (option `pinFailureAlert`). */
+export const PIN_FAILURE_ALERT = 'Input Traffic: could not save busy Enter behavior. Check settings before sending input.'
+
+/**
+ * Raise the blocking pin-failure alert when the option asks for it.
+ * @param options - the options as currently known.
+ */
+export function alertPinFailure(options: InputTrafficOptions): void {
+  if (options.pinFailureAlert === true && typeof window !== 'undefined') window.alert(PIN_FAILURE_ALERT)
+}
+
 /**
  * Fetch the entry options the node half serves, once. Until the reply lands —
  * and forever on a node half without the route — every option is absent, so

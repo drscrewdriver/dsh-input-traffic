@@ -16,6 +16,9 @@ export interface InputTrafficOptions {
   /** true: leave the official queue dock visible, so it is still there if
    *  this plugin's dock fails to mount. Default false (official dock hidden). */
   officialDockFallback?: boolean
+  /** true: a failed busyEnter pin also raises a blocking alert, not only a
+   *  console warning. Default false. */
+  pinFailureAlert?: boolean
 }
 
 /**
@@ -28,5 +31,6 @@ export function normalizeOptions(raw: unknown): InputTrafficOptions {
   const rank = config['familyClaimRank']
   if (typeof rank === 'number' && Number.isInteger(rank) && rank >= 1) out.familyClaimRank = rank
   if (config['officialDockFallback'] === true) out.officialDockFallback = true
+  if (config['pinFailureAlert'] === true) out.pinFailureAlert = true
   return out
 }
