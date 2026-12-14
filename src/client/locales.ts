@@ -583,8 +583,10 @@ export const pt: Record<keyof typeof zh, string> = {
   'steer.resumeFailed': 'Falha ao retomar, tente novamente.',
 }
 
-/** Combined dictionary map covering all 10 languages. */
-export const dictionaries: Record<string, Record<string, string>> = { zh, en, ja, ko, fr, de, it, ru, es, pt }
+/** Combined dictionary map covering all 10 languages. `satisfies` (not an
+ * annotation) keeps the literal keys: 0.2.2-rc.3 `locale.register` requires `zh`
+ * and `en` to be present in the type. */
+export const dictionaries = { zh, en, ja, ko, fr, de, it, ru, es, pt } satisfies Record<string, Record<string, string>>
 
 /** Dictionary key union. */
 export type SteerKey = keyof typeof zh
