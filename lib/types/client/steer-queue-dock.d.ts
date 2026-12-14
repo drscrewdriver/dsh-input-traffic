@@ -1,4 +1,9 @@
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
+/**
+ * Drop the hide rule (entry option `officialDockFallback`): the official dock
+ * then stays available whenever this plugin's dock does not mount.
+ */
+export declare function showOfficialQueueDock(): void;
 /** One mutation accepted by the conversation queue verb. */
 export type SteerQueueAction = {
     kind: 'edit';

@@ -8,6 +8,7 @@ import { registerOptionsRoute } from '../src/bridge.js'
 import { normalizeOptions, OPTIONS_ROUTE } from '../src/options.ts'
 import { loadHostOptions } from '../src/client/host-options.ts'
 import { claimFamilyHostIfOrphaned, FAMILY_CLAIM_DELAY_MS, type FamilyHostSlots } from '../src/client/family-host.ts'
+import { showOfficialQueueDock } from '../src/client/steer-queue-dock.tsx'
 
 function fakeSlots() {
   const registered: unknown[] = []
@@ -30,6 +31,24 @@ describe('normalizeOptions', () => {
       expect(normalizeOptions({ familyClaimRank })).toEqual({})
     }
     expect(normalizeOptions(undefined)).toEqual({})
+  })
+
+  it('officialDockFallback only turns on for literal true', () => {
+    expect(normalizeOptions({ officialDockFallback: true })).toEqual({ officialDockFallback: true })
+    for (const officialDockFallback of [false, 'true', 1]) {
+      expect(normalizeOptions({ officialDockFallback })).toEqual({})
+    }
+  })
+})
+
+describe('official dock fallback', () => {
+  const HIDE = 'style[data-plugin-css="dsh-input-traffic/hide-official-steer"]'
+
+  it('the hide rule is installed by default and showOfficialQueueDock removes it', () => {
+    expect(document.querySelector(HIDE)).not.toBeNull()
+    showOfficialQueueDock()
+    expect(document.querySelector(HIDE)).toBeNull()
+    showOfficialQueueDock()
   })
 })
 
@@ -72,6 +91,7 @@ describe('loadHostOptions', () => {
     const ref = loadHostOptions()
     expect(ref.current).toEqual({})
     await vi.waitFor(() => expect(ref.current).toEqual({ familyClaimRank: 3 }))
+    await expect(ref.ready).resolves.toEqual({ familyClaimRank: 3 })
   })
 
   it('keeps defaults when the route is missing or the request fails', async () => {
@@ -82,6 +102,8 @@ describe('loadHostOptions', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(missing.current).toEqual({})
     expect(failed.current).toEqual({})
+    await expect(missing.ready).resolves.toEqual({})
+    await expect(failed.ready).resolves.toEqual({})
   })
 })
 
