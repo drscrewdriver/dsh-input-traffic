@@ -20,6 +20,8 @@
  * drift between the two halves; the parity test pins both derivations
  * character-for-character.
  */
+import { OPTIONS_ROUTE, type InputTrafficOptions } from './options.js'
+
 interface SettingsServiceLike {
   update?(ns: string, patch: object): Promise<void>
   describe?(o?: { redactSecrets?: boolean }): Array<{ ns: unknown; [k: string]: unknown }>
@@ -150,4 +152,24 @@ export function registerSettingsBridgeRoutes(
   }))
 
   return offs
+}
+
+/**
+ * Serve this plugin's normalized entry options to the browser half (GET only).
+ * @param server - the host webServer; anything without `register` is ignored.
+ * @param options - options already normalized from the entry config.
+ * @returns the unregister function, or undefined without a webServer.
+ */
+export function registerOptionsRoute(server: unknown, options: InputTrafficOptions): (() => void) | undefined {
+  if (typeof server !== 'object' || server === null) return undefined
+  if (typeof (server as { register?: unknown }).register !== 'function') return undefined
+  return (server as RouteServer).register({
+    kind: 'exact',
+    path: OPTIONS_ROUTE,
+    handler: (rawReq, rawRes) => {
+      const res = rawRes as RouteRes
+      if ((rawReq as RouteReq).method !== 'GET') { sendJson(res, 405, { ok: false, code: 'method-not-allowed' }); return }
+      sendJson(res, 200, { ok: true, value: options })
+    },
+  })
 }

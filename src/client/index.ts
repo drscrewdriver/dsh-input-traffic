@@ -38,7 +38,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { NS, dictionaries } from './locales.ts'
-import { SteerQueueDock } from './steer-queue-dock.tsx'
+import { SteerQueueDock, showOfficialQueueDock } from './steer-queue-dock.tsx'
 import type { SteerQueueDockInjected } from './steer-queue-dock.tsx'
 import { FreezeButton } from './freeze-button.tsx'
 import { InputTrafficFamilyCard } from './family-card.tsx'
@@ -48,7 +48,8 @@ import { initRecoveryPersistence } from './queue-transactions.ts'
 import { sendAtSafePoint, type Rc2SessionRegistry } from './rc2-session-port.ts'
 import { BridgeDocHandle } from './bridge-scope.ts'
 import { draftWriter, registerSettingsFaces, type SettingsDocHandle } from './compat.ts'
-import { claimFamilyHostIfOrphaned, type FamilyHostSlots } from './family-host.ts'
+import { claimFamilyHostIfOrphaned, FAMILY_CLAIM_RANK, type FamilyHostSlots } from './family-host.ts'
+import { loadHostOptions } from './host-options.ts'
 
 /** Durable conversation settings namespace owned by ui-conversation. */
 const CONVERSATION_SETTINGS_NAMESPACE = 'ui-conversation'
@@ -136,6 +137,10 @@ export function apply(ctx: ClientContext): void {
   // tab ledger projection). bind() returns a live binder, locale switches are
   // still followed.
   const tFamily = ctx.locale.bind(NS)
+  // Optional entry config (cordis.patch.yml `input-traffic` → config), served by
+  // the node half. Absent until it arrives; every reader falls back to defaults.
+  const hostOptions = loadHostOptions()
+  void hostOptions.ready.then((options) => { if (options.officialDockFallback === true) showOfficialQueueDock() })
 
   // Take over the busy-Enter behavior: plain Enter stays queue-later while
   // the official row is hidden. Pinning here also repairs a persisted `steer`
@@ -197,6 +202,7 @@ export function apply(ctx: ClientContext): void {
       '[dsh-input-traffic]',
       // 接管态内联直挂本卡：own 卡组件 + 现取 scope（apply 级桥兜底，非空白）。
       { id: 'input-traffic', component: InputTrafficFamilyCard as unknown, inject: () => ({ scope: familyScopeRef.scope ?? bridgeScope }) },
+      () => hostOptions.current.familyClaimRank ?? FAMILY_CLAIM_RANK,
     ),
     'dsh-input-traffic: family host backstop',
   )

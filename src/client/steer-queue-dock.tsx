@@ -72,12 +72,21 @@ import css from './steer-queue-dock.module.css'
 const HIDE_OFFICIAL_QUEUE_CSS =
   '[data-queue-dock]{display:none!important}'
   + '[class*="_7yHdaG_dock"]{display:none!important}'
-if (typeof document !== 'undefined' && document.querySelector('style[data-plugin-css="dsh-input-traffic/hide-official-steer"]') === null) {
+const HIDE_OFFICIAL_QUEUE_SELECTOR = 'style[data-plugin-css="dsh-input-traffic/hide-official-steer"]'
+if (typeof document !== 'undefined' && document.querySelector(HIDE_OFFICIAL_QUEUE_SELECTOR) === null) {
   const tag = document.createElement('style')
   tag.dataset.plugin = 'dsh-input-traffic'
   tag.dataset.pluginCss = 'dsh-input-traffic/hide-official-steer'
   tag.textContent = HIDE_OFFICIAL_QUEUE_CSS
   document.head.appendChild(tag)
+}
+
+/**
+ * Drop the hide rule (entry option `officialDockFallback`): the official dock
+ * then stays available whenever this plugin's dock does not mount.
+ */
+export function showOfficialQueueDock(): void {
+  if (typeof document !== 'undefined') document.querySelector(HIDE_OFFICIAL_QUEUE_SELECTOR)?.remove()
 }
 
 /** One mutation accepted by the conversation queue verb. */
