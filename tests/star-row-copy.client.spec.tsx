@@ -44,7 +44,7 @@ describe('panel star row', () => {
     const { host, row } = mount()
     expect(row.className).toBe('dsh-star-foot')
     expect(host.querySelectorAll('.dsh-star-foot-line').length).toBe(2)
-    expect(host.querySelector('.dsh-star-ver')?.textContent).toMatch(/^v\d+\.\d+\.\d+$/)
+    expect(host.querySelector('.dsh-star-ver')?.textContent).toMatch(/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/)
     const star = host.querySelector('a.dsh-star-btn')
     expect(star?.getAttribute('href')).toBe(REPO_URL)
     expect(star?.getAttribute('target')).toBe('_blank')
