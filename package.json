@@ -1,6 +1,6 @@
 {
   "name": "dsh-input-traffic",
-  "version": "0.7.34",
+  "version": "0.7.35-rc.1",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "tag": "latest"
