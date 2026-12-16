@@ -5,7 +5,7 @@
 # @bdd-anchor: FAMILY_CLAIM_DELAY_MS
 # @bdd-anchor: FamilyHostSectionProps
 # @bdd-anchor: FamilyHostSection
-# @bdd-hash: 7d78dd33ac24
+# @bdd-hash: 9eda4d3b3f03
 
 Feature: client/family-host
   作为本仓维护者

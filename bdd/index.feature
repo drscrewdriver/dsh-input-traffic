@@ -1,7 +1,7 @@
 # @bdd-source: src/index.ts
 # @bdd-anchor: inject
 # @bdd-anchor: apply
-# @bdd-hash: f42fdd30113e
+# @bdd-hash: 84b803f74563
 
 Feature: index
   作为本仓维护者

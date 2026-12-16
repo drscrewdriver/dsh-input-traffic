@@ -5,8 +5,11 @@
   "package": "dsh-input-traffic",
   "baseVersion": "0.7.28",
   "from": "0.7.29",
-  "to": "0.7.46",
-  "totalSlices": 18,
+  "to": "0.7.49",
+  "totalSlices": 20,
+  "skippedVersions": [
+    "0.7.47"
+  ],
   "versionFiles": [
     "package.json",
     "dsh.plugin.json",
@@ -239,6 +242,31 @@
       "published": {
         "rc": true,
         "release": true
+      }
+    },
+    {
+      "index": 19,
+      "src": "src/options.ts",
+      "mirror": "bdd/options.feature",
+      "version": "0.7.48",
+      "rcVersion": "0.7.48-rc.1",
+      "type": "B",
+      "published": {
+        "rc": false,
+        "release": false
+      },
+      "note": "0.7.47 was released as a host-compat fix outside the ladder before these slices were added; the ladder records it in skippedVersions."
+    },
+    {
+      "index": 20,
+      "src": "src/client/host-options.ts",
+      "mirror": "bdd/client/host-options.feature",
+      "version": "0.7.49",
+      "rcVersion": "0.7.49-rc.1",
+      "type": "B",
+      "published": {
+        "rc": false,
+        "release": false
       }
     }
   ],

@@ -74,9 +74,11 @@ const rel = (p) => relative(ROOT, p).split('\\').join('/');
 check('manifest 与 src 目录 1:1，且版本号连续无重复', () => {
   const srcs = sourceFiles();
   assert(slices.length > 0, 'manifest has no slices');
+  // 1:1 以排序后的集合比较为准：ladder 只追加（新 src 追加新切片），不要求按路径字母序插队。
+  const sliceSrcs = slices.map((s) => s.src).sort((a, b) => a.localeCompare(b));
   assert(
-    slices.map((s) => s.src).join('\n') === srcs.join('\n'),
-    `manifest 切片顺序与 src 清单不一致（manifest ${slices.length} / src ${srcs.length}）`,
+    sliceSrcs.join('\n') === srcs.join('\n'),
+    `manifest 与 src 清单不是 1:1（manifest ${slices.length} / src ${srcs.length}：缺 ${srcs.filter((s) => !sliceSrcs.includes(s)).join(',') || '无'}；多 ${sliceSrcs.filter((s) => !srcs.includes(s)).join(',') || '无'}）`,
   );
   assert(slices.length === manifest.totalSlices, `totalSlices ${manifest.totalSlices} != ${slices.length}`);
   assert(slices[0].version === manifest.from, `from ${manifest.from} != 首片 ${slices[0].version}`);
@@ -85,14 +87,36 @@ check('manifest 与 src 目录 1:1，且版本号连续无重复', () => {
     `to ${manifest.to} != 末片 ${slices[slices.length - 1].version}`,
   );
 
-  // Patch numbers must step by exactly one; no duplicate release or rc numbers.
+  // Patch numbers must step by exactly one except for explicitly skipped versions
+  // (a release outside the ladder already consumed the number); no duplicate release or rc numbers.
   const [maj, min, patch] = slices[0].version.split('.').map(Number);
+  const skipList = manifest.skippedVersions ?? [];
+  const skipped = new Set(skipList);
+  assert(skipped.size === skipList.length, 'skippedVersions 含重复版本号');
+  for (const version of skipped) {
+    const parts = version.split('.').map(Number);
+    assert(parts.length === 3 && parts.every(Number.isInteger), `skippedVersions 含非法版本号: ${version}`);
+    assert(parts[0] === maj && parts[1] === min, `skippedVersions 跨了小版本: ${version}`);
+    assert(parts[2] >= patch, `skippedVersions 早于首片版本: ${version}`);
+  }
   const seenVersion = new Set();
   const seenRc = new Set();
-  slices.forEach((slice, i) => {
+  let nextPatch = patch;
+  let consumedSkips = 0;
+  const advanceOverSkips = () => {
+    while (skipped.has(`${maj}.${min}.${nextPatch}`)) {
+      nextPatch += 1;
+      consumedSkips += 1;
+    }
+  };
+  slices.forEach((slice) => {
     const got = slice.version.split('.').map(Number);
     assert(got[0] === maj && got[1] === min, `切片 ${slice.index} 跨了小版本: ${slice.version}`);
-    assert(got[2] === patch + i, `切片 ${slice.index} 版本号不连续: 期望 ${maj}.${min}.${patch + i}，实际 ${slice.version}`);
+    advanceOverSkips();
+    assert(
+      got[2] === nextPatch,
+      `切片 ${slice.index} 版本号不连续: 期望 ${maj}.${min}.${nextPatch}（跳过 ${[...skipped].join(', ') || '无'}），实际 ${slice.version}`,
+    );
     assert(!seenVersion.has(slice.version), `正式版号重复: ${slice.version}`);
     assert(!seenRc.has(slice.rcVersion), `rc 号重复: ${slice.rcVersion}`);
     assert(slice.rcVersion === `${slice.version}-rc.1`, `切片 ${slice.index} 的 rc 号不合规: ${slice.rcVersion}`);
@@ -101,7 +125,9 @@ check('manifest 与 src 目录 1:1，且版本号连续无重复', () => {
     assert(/^[ABC]$/.test(slice.type ?? ''), `切片 ${slice.index} 的 type 必须是 A/B/C: ${slice.type}`);
     assert(typeof slice.published?.rc === 'boolean' && typeof slice.published?.release === 'boolean',
       `切片 ${slice.index} 缺 published 标记`);
+    nextPatch += 1;
   });
+  assert(consumedSkips === skipped.size, `skippedVersions 必须落在切片版本区间内: ${[...skipped].join(', ')}`);
 });
 
 check('每个镜像存在且结构合法', () => {

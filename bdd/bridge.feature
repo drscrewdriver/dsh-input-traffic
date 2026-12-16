@@ -1,7 +1,8 @@
 # @bdd-source: src/bridge.ts
 # @bdd-anchor: bridgeRoutesFor
 # @bdd-anchor: registerSettingsBridgeRoutes
-# @bdd-hash: b274bfa806a9
+# @bdd-anchor: registerOptionsRoute
+# @bdd-hash: d4aca3a647ef
 
 Feature: bridge
   作为本仓维护者
@@ -10,7 +11,7 @@ Feature: bridge
 
   Scenario: 【现状】bridge 的导出面与锚点一致
     Given 源码文件 "src/bridge.ts" 存在于当前工作树
-    And 其导出面包含 `bridgeRoutesFor`、`registerSettingsBridgeRoutes`
+    And 其导出面包含 `bridgeRoutesFor`、`registerSettingsBridgeRoutes`、`registerOptionsRoute`
     When 运行本仓门禁测试（含 bdd-anchors 核对）
     Then 镜像 bdd/bridge.feature 的锚点与源码导出一一对应
 

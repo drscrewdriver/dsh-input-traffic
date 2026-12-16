@@ -1,11 +1,11 @@
 # @bdd-source: src/client/steer-queue-dock.tsx
+# @bdd-anchor: showOfficialQueueDock
 # @bdd-anchor: SteerQueueAction
 # @bdd-anchor: SteerQueueDockInjected
 # @bdd-anchor: SteerQueueDockProps
 # @bdd-anchor: SteerTier
 # @bdd-anchor: planActionFor
-# @bdd-anchor: badgeFor
-# @bdd-hash: 1ce858bad5d1
+# @bdd-hash: 8410ca86e100
 
 Feature: client/steer-queue-dock
   作为本仓维护者
@@ -14,7 +14,7 @@ Feature: client/steer-queue-dock
 
   Scenario: 【现状】client/steer-queue-dock 的导出面与锚点一致
     Given 源码文件 "src/client/steer-queue-dock.tsx" 存在于当前工作树
-    And 其导出面包含 `SteerQueueAction`、`SteerQueueDockInjected`、`SteerQueueDockProps`、`SteerTier`、`planActionFor`、`badgeFor`
+    And 其导出面包含 `showOfficialQueueDock`、`SteerQueueAction`、`SteerQueueDockInjected`、`SteerQueueDockProps`、`SteerTier`、`planActionFor`
     When 运行本仓门禁测试（含 bdd-anchors 核对）
     Then 镜像 bdd/client/steer-queue-dock.feature 的锚点与源码导出一一对应
 

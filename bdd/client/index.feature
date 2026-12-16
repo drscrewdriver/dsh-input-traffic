@@ -2,7 +2,7 @@
 # @bdd-anchor: QUEUE_DOCK_ORDER
 # @bdd-anchor: inject
 # @bdd-anchor: apply
-# @bdd-hash: 67ee7b8fbcc6
+# @bdd-hash: cb9e7f40ba72
 
 Feature: client/index
   作为本仓维护者
