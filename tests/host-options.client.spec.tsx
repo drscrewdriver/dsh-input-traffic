@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerOptionsRoute } from '../src/bridge.js'
 import { normalizeOptions, OPTIONS_ROUTE } from '../src/options.ts'
-import { loadHostOptions } from '../src/client/host-options.ts'
+import { alertPinFailure, loadHostOptions, PIN_FAILURE_ALERT } from '../src/client/host-options.ts'
 import { claimFamilyHostIfOrphaned, FAMILY_CLAIM_DELAY_MS, type FamilyHostSlots } from '../src/client/family-host.ts'
 import { showOfficialQueueDock } from '../src/client/steer-queue-dock.tsx'
 
@@ -33,11 +33,28 @@ describe('normalizeOptions', () => {
     expect(normalizeOptions(undefined)).toEqual({})
   })
 
+  it('pinFailureAlert only turns on for literal true', () => {
+    expect(normalizeOptions({ pinFailureAlert: true })).toEqual({ pinFailureAlert: true })
+    expect(normalizeOptions({ pinFailureAlert: 'yes' })).toEqual({})
+  })
+
   it('officialDockFallback only turns on for literal true', () => {
     expect(normalizeOptions({ officialDockFallback: true })).toEqual({ officialDockFallback: true })
     for (const officialDockFallback of [false, 'true', 1]) {
       expect(normalizeOptions({ officialDockFallback })).toEqual({})
     }
+  })
+})
+
+describe('pin failure alert', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('alerts only when the option is on', () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined)
+    alertPinFailure({})
+    expect(alert).not.toHaveBeenCalled()
+    alertPinFailure({ pinFailureAlert: true })
+    expect(alert).toHaveBeenCalledWith(PIN_FAILURE_ALERT)
   })
 })
 

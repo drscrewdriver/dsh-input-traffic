@@ -49,7 +49,7 @@ import { sendAtSafePoint, type Rc2SessionRegistry } from './rc2-session-port.ts'
 import { BridgeDocHandle } from './bridge-scope.ts'
 import { draftWriter, registerSettingsFaces, type SettingsDocHandle } from './compat.ts'
 import { claimFamilyHostIfOrphaned, FAMILY_CLAIM_RANK, type FamilyHostSlots } from './family-host.ts'
-import { loadHostOptions } from './host-options.ts'
+import { alertPinFailure, loadHostOptions } from './host-options.ts'
 
 /** Durable conversation settings namespace owned by ui-conversation. */
 const CONVERSATION_SETTINGS_NAMESPACE = 'ui-conversation'
@@ -174,6 +174,7 @@ export function apply(ctx: ClientContext): void {
     bridgePinned = true
     void bridgeScope.set(BUSY_ENTER_FIELD, 'queue').catch((e: unknown) => {
       console.warn('[dsh-input-traffic] bridge busyEnter pin failed:', e)
+      void hostOptions.ready.then(alertPinFailure)
     })
   })
   // 贡献卡注册（apply 顶层无条件执行）：scope 走活引用（回调解到就填，卡 inject 现读）。
@@ -218,9 +219,12 @@ export function apply(ctx: ClientContext): void {
     // The startup pin is fire-and-forget (`void`), so a rejected write used to
     // disappear entirely: the plugin looked pinned while the host kept its own
     // value. Report it the same way the bridge arm below does — one warning,
-    // no blocking dialog (the pin retries on the next mount anyway).
+    // no blocking dialog unless the entry option pinFailureAlert asks for one
+    // (the pin retries on the next mount anyway). The alert waits for the
+    // options: a pin can fail before they arrive.
     onError: (error) => {
       console.warn('[dsh-input-traffic] busyEnter pin failed:', error)
+      void hostOptions.ready.then(alertPinFailure)
     },
   })
 
