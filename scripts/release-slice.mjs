@@ -14,11 +14,19 @@
  *   4. 收口：publish 期间被 prepack 重新构建的产物若有 diff，补一条 chore(build) commit
  *   5. manifest 回写 published 双标记并提交
  *
- *   node scripts/release-slice.mjs --next            下一个未发布切片（默认）
+ *   node scripts/release-slice.mjs --next            下一个未发布切片（默认，双发）
  *   node scripts/release-slice.mjs --index 3         指定切片
+ *   node scripts/release-slice.mjs --status          只读：列出每个切片现在处在哪一阶段、下一步跑什么
+ *   node scripts/release-slice.mjs --next --rc-only      只跑 rc 手（tag + dist-tag rc），正式手留到下次
+ *   node scripts/release-slice.mjs --next --release-only 只跑正式手（该切片 rc 必须已在线上）
  *   node scripts/release-slice.mjs --next --dry-run  本地全跑，但绝不 publish
  *   node scripts/release-slice.mjs --next --skip-gate  跳门禁（只在 dry-run 演练里用）
  *   LADDER_FAST=1                                    正式手复用 rc 手门禁结果（同树）
+ *
+ * 三个阶段在 manifest 里可区分（published.rc / published.release）：
+ *   pending   = {rc:false, release:false}
+ *   rc-live   = {rc:true,  release:false}   ← --rc-only 的产物，--release-only 从这里续跑
+ *   released  = {rc:true,  release:true}
  *
  * 发布目标固定公共 registry：脚本 preflight 会要求
  * `npm_config_registry=https://registry.npmjs.org`（镜像站是只读代理，直接发会 need auth）。
@@ -42,6 +50,9 @@ const value = (f) => {
 const DRY = has('--dry-run');
 const SKIP_GATE = has('--skip-gate');
 const FAST = process.env.LADDER_FAST === '1';
+const RC_ONLY = has('--rc-only');
+const RELEASE_ONLY = has('--release-only');
+const STATUS = has('--status');
 const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
 const pkgPath = join(ROOT, 'package.json');
 const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
@@ -55,6 +66,41 @@ function die(message) {
 
 function step(label) {
   console.log(`\n=== ${label}`);
+}
+
+if (RC_ONLY && RELEASE_ONLY) die('--rc-only 与 --release-only 互斥');
+
+// ---------------------------------------------------------------- status (read-only)
+
+const stageOf = (s) => {
+  if (s.published?.release === true) return { key: 'released', label: 'released', next: '—' };
+  if (s.published?.rc === true) return { key: 'rc-live', label: 'rc-live', next: `--index ${s.index} --release-only` };
+  return { key: 'pending', label: 'pending', next: `--index ${s.index}` };
+};
+
+if (STATUS) {
+  const skipped = manifest.skippedVersions ?? [];
+  console.log(`repo=${manifest.repo} pkg=${PKG_NAME} slices=${manifest.slices.length} (${manifest.from} .. ${manifest.to})`);
+  if (skipped.length) console.log(`skipped (已由 ladder 之外的发布占用): ${skipped.join(', ')}`);
+  console.log('');
+  console.log('idx  version      rc             stage     next');
+  for (const s of manifest.slices) {
+    const st = stageOf(s);
+    console.log(
+      `${String(s.index).padStart(3)}  ${s.version.padEnd(11)}  ${String(s.rcVersion).padEnd(13)}  ${st.label.padEnd(8)}  ${st.next}`,
+    );
+  }
+  const next = manifest.slices.find((s) => !s.published?.release);
+  console.log('');
+  if (!next) {
+    console.log('所有切片都已发正式版。');
+  } else {
+    const st = stageOf(next);
+    console.log(`下一片：slice ${next.index}  ${next.src}  ${next.version}（${st.label}）`);
+    console.log(`下一步：node scripts/release-slice.mjs ${st.next}`);
+    if (st.key === 'pending') console.log('只想先发 rc（不动 latest）：在上面那条后面加 --rc-only');
+  }
+  process.exit(0);
 }
 
 const q = (a) => (/[\s()&|<>^"%]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
@@ -106,6 +152,18 @@ if (wantIndex !== undefined) {
   if (!slice) die('every slice is already released');
 }
 if (slice.published?.release && !DRY) die(`slice ${slice.index} (${slice.version}) is already released`);
+if (RELEASE_ONLY && slice.published?.rc !== true) {
+  die(
+    `slice ${slice.index} (${slice.version}) 的 rc 还没发（published.rc=false）：` +
+      `先跑 --index ${slice.index} --rc-only，或者不带 --release-only 走完整双发`,
+  );
+}
+if (RC_ONLY && slice.published?.rc === true) {
+  die(
+    `slice ${slice.index} 的 rc ${slice.rcVersion} 已在线上（published.rc=true）：` +
+      `改用 --index ${slice.index} --release-only 续跑正式手`,
+  );
+}
 
 const version = slice.version;
 const rcVersion = slice.rcVersion;
@@ -350,8 +408,8 @@ function commitAndTag(next) {
 // never reuse its number — finish the release hand only.
 const RESUME = !DRY && slice.published?.rc === true && slice.published?.release !== true;
 
-if (RESUME) {
-  step(`resume: ${rcVersion} is already live, release hand only`);
+if (RESUME || RELEASE_ONLY) {
+  step(`resume: ${rcVersion} 已在线上，只跑正式手（${RELEASE_ONLY ? '--release-only' : '自动续跑'}）`);
   const chk = run('node', ['scripts/gen-bdd-shadow.mjs', '--check'], { allowFailure: true });
   if (chk !== 0) die('mirrors drifted before the release hand');
 } else {
@@ -381,6 +439,15 @@ if (RESUME) {
     const tags = capture('npm', ['dist-tag', 'ls', PKG_NAME, '--registry', REGISTRY]);
     console.log(tags.out);
   }
+}
+
+// rc-only 到此为止：manifest 已写 published.rc=true / release=false，latest 不动。
+if (RC_ONLY) {
+  step(`rc-only: ${rcVersion} 已完成，正式手留到下次`);
+  console.log(`manifest: slice ${slice.index} published={rc:true, release:false}`);
+  console.log(`续跑正式手：node scripts/release-slice.mjs --index ${slice.index} --release-only`);
+  console.log(`\n[release-slice] slice ${slice.index} rc done: ${rcVersion}${DRY ? ' (dry-run: registry untouched)' : ''}`);
+  process.exit(0);
 }
 
 // ---------------------------------------------------------------- release hand
