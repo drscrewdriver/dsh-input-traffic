@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.47 (2026-12-16)
+
+- 宿主 0.3.0-rc.2：`scripts/hosts.mjs` 枚举追加 `0.3.0-rc.2`，经 `node scripts/sync-hosts.mjs --write` 下发到 package.json peerDependencies 与四份 README；校验模式 0 漂移。
+
 ## 0.7.46 (2026-12-13)
 
 ### 修复：追加输入「进队但看不见」——apply() 被一次可选面探测抛死

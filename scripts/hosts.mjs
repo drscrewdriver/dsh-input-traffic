@@ -44,6 +44,7 @@ export const supportedHosts = Object.freeze([
   // rc.3→rc.4 的 packages/client 纯版本号，rc.5 只动搜索页文案与 AUTO 项。
   '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5',
   '0.3.0-rc.1',
+  '0.3.0-rc.2',
 ])
 
 /**
