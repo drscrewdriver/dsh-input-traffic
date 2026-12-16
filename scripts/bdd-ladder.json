@@ -252,7 +252,7 @@
       "rcVersion": "0.7.48-rc.1",
       "type": "B",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       },
       "note": "0.7.47 was released as a host-compat fix outside the ladder before these slices were added; the ladder records it in skippedVersions."
