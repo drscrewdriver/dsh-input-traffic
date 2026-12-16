@@ -18,5 +18,5 @@ import type { Context } from '@deepseek-ai/cordis';
 /** webServer hosts the bridge route pair. */
 export declare const inject: string[];
 /** @param ctx - host-side context; registers the bridge route pair. */
-export declare function apply(ctx: Context): void;
+export declare function apply(ctx: Context, config?: unknown): void;
 //# sourceMappingURL=index.d.ts.map
