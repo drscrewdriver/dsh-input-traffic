@@ -38,7 +38,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { NS, dictionaries } from './locales.ts'
-import { SteerQueueDock } from './steer-queue-dock.tsx'
+import { SteerQueueDock, showOfficialQueueDock } from './steer-queue-dock.tsx'
 import type { SteerQueueDockInjected } from './steer-queue-dock.tsx'
 import { FreezeButton } from './freeze-button.tsx'
 import { InputTrafficFamilyCard } from './family-card.tsx'
@@ -140,6 +140,7 @@ export function apply(ctx: ClientContext): void {
   // Optional entry config (cordis.patch.yml `input-traffic` → config), served by
   // the node half. Absent until it arrives; every reader falls back to defaults.
   const hostOptions = loadHostOptions()
+  void hostOptions.ready.then((options) => { if (options.officialDockFallback === true) showOfficialQueueDock() })
 
   // Take over the busy-Enter behavior: plain Enter stays queue-later while
   // the official row is hidden. Pinning here also repairs a persisted `steer`
