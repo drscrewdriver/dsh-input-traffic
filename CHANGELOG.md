@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.49 (2026-12-29)
+
+- 宿主 0.4.0-rc.1：`scripts/hosts.mjs` 枚举追加 `0.4.0-rc.1`，`engines.dsh` 上界 `<0.4.0-0` → `<0.5.0-0`，经 `node scripts/sync-hosts.mjs --write` 下发到 `package.json` peerDependencies 与四份 README（`--check` 0 漂移）。
+
 ## 0.7.48 (2026-12-16)
 
 - 宿主 0.3.0-rc.2：`scripts/hosts.mjs` 枚举追加 `0.3.0-rc.2`，经 `node scripts/sync-hosts.mjs --write` 下发到 package.json peerDependencies 与四份 README；校验模式 0 漂移。
